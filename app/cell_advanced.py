@@ -1,4 +1,5 @@
 import csv
+from functools import wraps
 
 
 class CellAdvancedError(Exception):
@@ -65,7 +66,7 @@ def _band(rat, arfcn, supplied=None):
     return None
 
 
-def parse_qeng(text, is_serving):
+def parse_qeng(text, is_serving, allow_empty=False):
     if not text or 'ERROR' in text.upper():
         raise CellAdvancedError('modem returned an error or empty response')
     rows = []
@@ -105,7 +106,7 @@ def parse_qeng(text, is_serving):
             'sinr': sinr,
             'is_serving': bool(is_serving),
         })
-    if not rows:
+    if not rows and not allow_empty:
         raise CellAdvancedError('no valid cell records in modem response')
     return rows
 
@@ -122,6 +123,14 @@ def validate_lock(rat, arfcn, pci):
     if not 0 <= arfcn <= arfcn_max or not 0 <= pci <= 1007:
         raise CellAdvancedError('lock parameters out of range', 400)
     return rat, arfcn, pci
+
+
+def _serial_transaction(function):
+    @wraps(function)
+    def run(client, *args, **kwargs):
+        with client.serial_lock:
+            return function(client, *args, **kwargs)
+    return run
 
 
 def _at(client, command, timeout=8.0):
@@ -150,42 +159,48 @@ def _parse_lock(text, rat):
             pci = _number(_field(parts, 3))
             if arfcn is not None and pci is not None:
                 return {'rat': rat, 'arfcn': arfcn, 'pci': pci}
-    return None
+    raise CellAdvancedError('no valid lock status in modem response')
 
 
 def _query_lock(client, rat):
     family = 'common/4g' if rat == 'LTE' else 'common/5g'
-    response = client.at_command(f'AT+QNWLOCK="{family}"', timeout=8.0)
-    if response is None:
-        raise CellAdvancedError('modem serial timeout or busy')
-    if 'ERROR' in response.upper():
-        return None
+    response = _at(client, f'AT+QNWLOCK="{family}"')
     return _parse_lock(response, rat)
 
 
+@_serial_transaction
 def scan(client):
     serving_text = _at(client, 'AT+QENG="servingcell"')
     neighbour_text = _at(client, 'AT+QENG="neighbourcell"')
     serving = parse_qeng(serving_text, True)
-    neighbours = parse_qeng(neighbour_text, False)
+    neighbours = parse_qeng(neighbour_text, False, allow_empty=True)
     neighbours.sort(key=lambda row: row['rsrp'] if row['rsrp'] is not None else -9999,
                     reverse=True)
+    locks = {}
+    lock_errors = {}
+    for rat in ('LTE', 'NR'):
+        try:
+            locks[rat] = _query_lock(client, rat)
+        except CellAdvancedError as error:
+            locks[rat] = None
+            lock_errors[rat] = str(error)
     return {
         'cells': serving + neighbours,
-        'locks': {
-            'LTE': _query_lock(client, 'LTE'),
-            'NR': _query_lock(client, 'NR'),
-        },
+        'locks': locks,
+        'lock_errors': lock_errors,
         'supported_rats': ['LTE', 'NR'],
         'verified': False,
     }
 
 
+@_serial_transaction
 def lock(client, rat, arfcn, pci):
     rat, arfcn, pci = validate_lock(rat, arfcn, pci)
     family = 'common/4g' if rat == 'LTE' else 'common/5g'
     _at(client, f'AT+QNWLOCK="{family}",1,{arfcn},{pci}')
     state = scan(client)
+    if state['lock_errors'].get(rat):
+        raise CellAdvancedError('lock command was not applied: ' + state['lock_errors'][rat])
     current = state['locks'].get(rat)
     if not current or current['arfcn'] != arfcn or current['pci'] != pci:
         raise CellAdvancedError('lock command was not applied')
@@ -193,11 +208,14 @@ def lock(client, rat, arfcn, pci):
     return state
 
 
+@_serial_transaction
 def unlock(client, rat):
     rat, _arfcn, _pci = validate_lock(rat, 0, 0)
     family = 'common/4g' if rat == 'LTE' else 'common/5g'
     _at(client, f'AT+QNWLOCK="{family}",0')
     state = scan(client)
+    if state['lock_errors'].get(rat):
+        raise CellAdvancedError('unlock command was not applied: ' + state['lock_errors'][rat])
     if state['locks'].get(rat) is not None:
         raise CellAdvancedError('unlock command was not applied')
     state['verified'] = True

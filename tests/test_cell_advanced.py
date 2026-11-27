@@ -132,11 +132,48 @@ class CellCommandTests(unittest.TestCase):
         with self.assertRaises(cell.CellAdvancedError):
             cell.scan(client)
 
-    def test_unsupported_lock_query_returns_none(self):
+    def test_unsupported_lock_query_is_unknown_not_unlocked(self):
         client = self.make_client(lock_4g='ERROR', lock_5g='ERROR')
         result = cell.scan(client)
         self.assertIsNone(result['locks']['LTE'])
         self.assertIsNone(result['locks']['NR'])
+        self.assertIn('ERROR', result['lock_errors']['LTE'])
+        self.assertIn('ERROR', result['lock_errors']['NR'])
+
+    def test_unlock_error_readback_is_not_verified(self):
+        client = self.make_client(lock_5g='ERROR')
+        with self.assertRaises(cell.CellAdvancedError):
+            cell.unlock(client, 'NR')
+
+    def test_unlock_empty_readback_is_not_verified(self):
+        client = self.make_client()
+        original = client.at_command.side_effect
+        def at_command(command, timeout=8.0):
+            if command == 'AT+QNWLOCK="common/5g"':
+                return ''
+            return original(command, timeout)
+        client.at_command.side_effect = at_command
+        with self.assertRaises(cell.CellAdvancedError):
+            cell.unlock(client, 'NR')
+
+    def test_scan_allows_no_neighbour_cells(self):
+        client = self.make_client()
+        original = client.at_command.side_effect
+        def at_command(command, timeout=8.0):
+            if command == 'AT+QENG="neighbourcell"':
+                return 'OK'
+            return original(command, timeout)
+        client.at_command.side_effect = at_command
+        result = cell.scan(client)
+        self.assertEqual(len(result['cells']), 1)
+        self.assertTrue(result['cells'][0]['is_serving'])
+
+    def test_scan_holds_the_serial_transaction(self):
+        client = self.make_client()
+        client.serial_lock = MagicMock()
+        cell.scan(client)
+        client.serial_lock.__enter__.assert_called_once_with()
+        client.serial_lock.__exit__.assert_called_once()
 
     def test_invalid_lock_never_sends_at_command(self):
         client = MagicMock()

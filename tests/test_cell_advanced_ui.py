@@ -60,6 +60,26 @@ class CellAdvancedTemplateTests(unittest.TestCase):
         self.assertIn('<template x-if="locks[rat]">', self.panel)
         self.assertNotIn('<span x-show="locks[rat]" class="text-gray-700">', self.panel)
 
+    def test_actions_are_disabled_during_scan_and_stale_responses_are_ignored(self):
+        self.assertGreaterEqual(self.panel.count(':disabled="loading || action !=='), 3)
+        self.assertIn('request_id', self.panel)
+        self.assertIn('requestId === this.request_id', self.panel)
+
+    def test_unknown_lock_state_is_not_shown_as_unlocked(self):
+        self.assertIn('lock_errors', self.panel)
+        self.assertIn('cell_lock_unknown', self.panel)
+        self.assertIn('!locks[rat] && !lock_errors[rat]', self.panel)
+
+    def test_successful_sms_blocks_duplicates_until_the_success_timer_finishes(self):
+        start = self.modem.index('      send_sms() {')
+        end = self.modem.index('      save_modem_config() {', start)
+        send = self.modem[start:end]
+        self.assertNotIn('.finally(() =>', send)
+        timeout = send.index('setTimeout(() =>')
+        self.assertIn('this.sending_sms = false', send[timeout:timeout + 700])
+        self.assertIn('.catch((error) =>', send)
+        self.assertIn('this.sending_sms = false', send[send.index('.catch((error) =>'):])
+
     def test_create_table_uses_the_existing_button_style(self):
         self.assertIn('createHookHistoryTable()', self.modem)
         self.assertNotIn('bg-purple-600', self.modem)

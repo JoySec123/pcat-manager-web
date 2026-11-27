@@ -21,9 +21,10 @@
             <span x-text="locks[rat].arfcn"></span> / PCI <span x-text="locks[rat].pci"></span>
           </span>
         </template>
-        <span x-show="!locks[rat]" class="text-gray-500">{{locales["cell_unlocked"]}}</span>
+        <span x-show="!locks[rat] && !lock_errors[rat]" class="text-gray-500">{{locales["cell_unlocked"]}}</span>
+        <span x-show="lock_errors[rat]" class="text-amber-700" :title="lock_errors[rat]">{{locales["cell_lock_unknown"]}}</span>
         <button type="button" class="rounded border border-gray-300 px-2 py-0.5 text-xs text-gray-700 disabled:opacity-50"
-                x-show="locks[rat]" @click="confirmUnlock(rat)" :disabled="action !== ''">{{locales["cell_unlock"]}}</button>
+                x-show="locks[rat]" @click="confirmUnlock(rat)" :disabled="loading || action !== ''">{{locales["cell_unlock"]}}</button>
       </div>
     </template>
   </div>
@@ -59,7 +60,7 @@
             </td>
             <td>
               <button type="button" class="rounded border border-gray-300 px-2.5 py-1 text-xs text-gray-700 disabled:opacity-50"
-                      @click="confirmLock(cell)" :disabled="action !== ''">{{locales["cell_lock"]}}</button>
+                      @click="confirmLock(cell)" :disabled="loading || action !== ''">{{locales["cell_lock"]}}</button>
             </td>
           </tr>
         </template>
@@ -106,7 +107,9 @@
       loading: false,
       cells: [],
       locks: { LTE: null, NR: null },
+      lock_errors: { LTE: '', NR: '' },
       supported_rats: ['LTE', 'NR'],
+      request_id: 0,
       verified: false,
       error: '',
       action: '',
@@ -114,23 +117,25 @@
       pending: null,
 
       load() {
+        const requestId = ++this.request_id;
         this.loading = true;
         this.error = '';
         this.verified = false;
         return this.request('/api/v1/cell/advanced.json')
-          .then(data => this.applyState(data))
-          .catch(error => { this.error = error.message; })
-          .finally(() => { this.loading = false; });
+          .then(data => { if (requestId === this.request_id) this.applyState(data); })
+          .catch(error => { if (requestId === this.request_id) this.error = error.message; })
+          .finally(() => { if (requestId === this.request_id) this.loading = false; });
       },
 
       scan() {
+        const requestId = ++this.request_id;
         this.loading = true;
         this.error = '';
         this.verified = false;
         return this.request('/api/v1/cell/advanced/scan.json', { method: 'POST' })
-          .then(data => this.applyState(data))
-          .catch(error => { this.error = error.message; })
-          .finally(() => { this.loading = false; });
+          .then(data => { if (requestId === this.request_id) this.applyState(data); })
+          .catch(error => { if (requestId === this.request_id) this.error = error.message; })
+          .finally(() => { if (requestId === this.request_id) this.loading = false; });
       },
 
       request(path, options = {}) {
@@ -149,6 +154,7 @@
       applyState(data) {
         this.cells = data.cells || [];
         this.locks = Object.assign({ LTE: null, NR: null }, data.locks || {});
+        this.lock_errors = Object.assign({ LTE: '', NR: '' }, data.lock_errors || {});
         this.supported_rats = data.supported_rats || ['LTE', 'NR'];
         this.verified = !!data.verified;
       },
@@ -166,8 +172,10 @@
       executeConfirm() {
         if (!this.pending || this.action) return;
         const pending = this.pending;
+        const requestId = ++this.request_id;
         const isLock = pending.type === 'lock';
         this.action = pending.type;
+        this.loading = false;
         this.error = '';
         this.verified = false;
         const options = {
@@ -178,12 +186,13 @@
         };
         return this.request(isLock ? '/api/v1/cell/advanced/lock.json' : '/api/v1/cell/advanced/unlock.json', options)
           .then(data => {
+            if (requestId !== this.request_id) return;
             this.applyState(data);
             this.confirm_open = false;
             this.pending = null;
           })
-          .catch(error => { this.error = error.message; })
-          .finally(() => { this.action = ''; });
+          .catch(error => { if (requestId === this.request_id) this.error = error.message; })
+          .finally(() => { if (requestId === this.request_id) this.action = ''; });
       }
     }));
   });

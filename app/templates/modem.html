@@ -2359,13 +2359,12 @@ Recent console logs should show more API details.`;
               this.selected_message = null;
               // Refresh SMS list to include the sent message
               this.fetch_sms_list();
+              this.sending_sms = false;
             }, 3000);
           })
           .catch((error) => {
-            this.showNotification(error.message, `发送失败：${error.message}`, 'error');
-          })
-          .finally(() => {
             this.sending_sms = false;
+            this.showNotification(error.message, `发送失败：${error.message}`, 'error');
           });
       },
 

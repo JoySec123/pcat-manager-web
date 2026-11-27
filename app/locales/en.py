@@ -375,6 +375,7 @@ LOCALES = {
                 "cell_loading": "Loading…",
                 "cell_lock_state": "Lock state",
                 "cell_unlocked": "Unlocked",
+                "cell_lock_unknown": "Unsupported/not applied",
                 "cell_unlock": "Unlock",
                 "cell_lock": "Lock",
                 "cell_type": "Type",

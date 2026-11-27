@@ -376,6 +376,7 @@ LOCALES = {
                 "cell_loading": "正在读取…",
                 "cell_lock_state": "锁定状态",
                 "cell_unlocked": "未锁定",
+                "cell_lock_unknown": "不支持/未生效",
                 "cell_unlock": "解除锁定",
                 "cell_lock": "锁定",
                 "cell_type": "类型",
