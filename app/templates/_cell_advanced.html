@@ -16,9 +16,11 @@
     <template x-for="rat in supported_rats" :key="rat">
       <div class="flex items-center gap-2 rounded-lg bg-gray-100 px-3 py-1.5">
         <span class="font-mono" x-text="rat"></span>
-        <span x-show="locks[rat]" class="text-gray-700">
-          <span x-text="locks[rat].arfcn"></span> / PCI <span x-text="locks[rat].pci"></span>
-        </span>
+        <template x-if="locks[rat]">
+          <span class="text-gray-700">
+            <span x-text="locks[rat].arfcn"></span> / PCI <span x-text="locks[rat].pci"></span>
+          </span>
+        </template>
         <span x-show="!locks[rat]" class="text-gray-500">{{locales["cell_unlocked"]}}</span>
         <button type="button" class="rounded border border-gray-300 px-2 py-0.5 text-xs text-gray-700 disabled:opacity-50"
                 x-show="locks[rat]" @click="confirmUnlock(rat)" :disabled="action !== ''">{{locales["cell_unlock"]}}</button>
@@ -136,7 +138,7 @@
           'Content-Type': 'application/json',
           'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || ''
         }, options.headers || {});
-        return fetch(path, Object.assign({}, options, { headers })
+        return fetch(path, Object.assign({}, options, { headers }))
           .then(async response => {
             const data = await response.json().catch(() => ({ message: response.statusText }));
             if (!response.ok) throw new Error(data.message || response.statusText);

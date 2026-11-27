@@ -42,6 +42,15 @@ class CellAdvancedTemplateTests(unittest.TestCase):
         self.assertIn('response.ok', self.panel)
         self.assertIn('executeConfirm', self.panel)
 
+    def test_fetch_returns_a_promise(self):
+        self.assertIn("return fetch(path, Object.assign({}, options, { headers }))", self.panel)
+        self.assertNotIn("return fetch(path, Object.assign({}, options, { headers })", self.panel.replace(
+            "return fetch(path, Object.assign({}, options, { headers }))", ""))
+
+    def test_empty_lock_does_not_dereference_null(self):
+        self.assertIn('<template x-if="locks[rat]">', self.panel)
+        self.assertNotIn('<span x-show="locks[rat]" class="text-gray-700">', self.panel)
+
     def test_create_table_uses_the_existing_button_style(self):
         self.assertIn('createHookHistoryTable()', self.modem)
         self.assertNotIn('bg-purple-600', self.modem)
