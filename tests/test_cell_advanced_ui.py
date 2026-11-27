@@ -1,0 +1,47 @@
+import os
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock
+
+sys.modules['fcntl'] = types.ModuleType('fcntl')
+sys.modules['pc_terminal'] = MagicMock()
+sys.modules['pcat_util.lxc_manager'] = MagicMock()
+
+
+class CellAdvancedTemplateTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cls.modem = Path(root, 'app/templates/modem.html').read_text(encoding='utf-8')
+        cls.panel = Path(root, 'app/templates/_cell_advanced.html').read_text(encoding='utf-8')
+
+    def test_advanced_tab_exists(self):
+        self.assertIn("switch_tab('cell_advanced')", self.modem)
+        self.assertIn('cell_advanced', self.modem)
+        self.assertIn('x-show="tab_page === \'cell_advanced\'"', self.panel)
+
+    def test_panel_uses_all_four_endpoints_without_polling(self):
+        self.assertIn('/api/v1/cell/advanced.json', self.panel)
+        self.assertIn('/api/v1/cell/advanced/scan.json', self.panel)
+        self.assertIn('/api/v1/cell/advanced/lock.json', self.panel)
+        self.assertIn('/api/v1/cell/advanced/unlock.json', self.panel)
+        self.assertNotIn('setInterval', self.panel)
+
+    def test_table_contains_signal_and_identity_fields(self):
+        for field in ('cell.rat', 'cell.band', 'cell.arfcn', 'cell.pci',
+                      'cell.rsrp', 'cell.rsrq', 'cell.sinr', 'cell.is_serving'):
+            self.assertIn(field, self.panel)
+
+    def test_actions_require_confirmation_and_disable_while_busy(self):
+        self.assertIn('confirmLock', self.panel)
+        self.assertIn('confirmUnlock', self.panel)
+        self.assertIn('cell_advanced_disconnect_warning', self.panel)
+        self.assertIn(':disabled="action', self.panel)
+        self.assertIn('response.ok', self.panel)
+        self.assertIn('executeConfirm', self.panel)
+
+
+if __name__ == '__main__':
+    unittest.main()
