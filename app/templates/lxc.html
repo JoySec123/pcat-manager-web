@@ -10,7 +10,7 @@
     {% include '_notification_standalone.html' %}
 
     <!-- title + page tabs on one line (no wasted vertical space) -->
-    <div class="flex items-center gap-3 overflow-x-auto border-b border-gray-300 px-1">
+    <div class="page-tabs flex items-center gap-3 overflow-x-auto border-b border-gray-300 px-1">
       <h1 class="whitespace-nowrap py-2 font-bold uppercase text-gray-600">{{locales.lxc_title}}</h1>
       <button @click="switchTab('containers')" :class="tabClass('containers')" class="whitespace-nowrap rounded-t px-3 py-2 text-sm font-semibold">{{locales.tab_containers}}</button>
       <button @click="switchTab('create')" :class="tabClass('create')" class="whitespace-nowrap rounded-t px-3 py-2 text-sm font-semibold">{{locales.tab_create}}</button>
@@ -32,7 +32,7 @@
     </div>
 
     <!-- ── Containers: Proxmox-style split — machines left, console right ── -->
-    <div x-show="tab == 'containers'" class="mt-2 flex flex-col gap-2 lg:flex-row">
+    <div x-show="tab == 'containers'" class="pcat-tab-panel mt-2 flex flex-col gap-2 lg:flex-row">
       <!-- left rail: machine list -->
       <div class="w-full flex-shrink-0 lg:w-80">
         <div class="rounded-lg bg-white p-1 shadow">
@@ -390,7 +390,7 @@
     </div>
 
     <!-- ── Create ── -->
-    <div x-show="tab == 'create'" class="mt-2">
+    <div x-show="tab == 'create'" class="pcat-tab-panel mt-2">
       <div class="max-w-md rounded-lg bg-white p-2 shadow">
         <h3 class="font-semibold text-gray-700">{{locales.create_title}}</h3>
         <div class="mt-3 space-y-3 text-sm">
@@ -454,7 +454,7 @@
     </div>
 
     <!-- ── Setup ── -->
-    <div x-show="tab == 'setup'" class="mt-2 space-y-2">
+    <div x-show="tab == 'setup'" class="pcat-tab-panel mt-2 space-y-2">
       <div class="rounded-lg bg-white p-2 shadow">
         <h3 class="font-semibold text-gray-700">{{locales.setup_title}}</h3>
         <div class="mt-2 space-y-2">
@@ -581,7 +581,7 @@
     </div>
 
     <!-- ── Backups ── -->
-    <div x-show="tab == 'backups'" class="mt-2 space-y-2">
+    <div x-show="tab == 'backups'" class="pcat-tab-panel mt-2 space-y-2">
       <div class="rounded-lg bg-white p-3 shadow">
         <h3 class="font-semibold text-gray-700">{{locales.bk_new_title}}</h3>
         <p class="mt-1 text-xs text-gray-400">{{locales.bk_offline_hint}}</p>
@@ -621,7 +621,7 @@
     </div>
 
     <!-- ── Tasks ── -->
-    <div x-show="tab == 'tasks'" class="mt-2 space-y-1">
+    <div x-show="tab == 'tasks'" class="pcat-tab-panel mt-2 space-y-1">
       <div x-show="!jobList().length" class="rounded-lg bg-white p-6 text-center text-gray-400 shadow">{{locales.tasks_no_jobs}}</div>
       <template x-for="job in jobList()" :key="job.id">
         <div class="rounded-lg bg-white p-2 shadow">

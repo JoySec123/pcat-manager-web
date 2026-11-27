@@ -1,12 +1,14 @@
 <!-- Enhanced Dual Language Toast Notification -->
-<div x-show="notification.show" 
+<div x-show="notification.show && (notification.message_cn || notification.message_en || notification.message)"
+     role="status"
+     aria-live="polite"
      x-transition:enter="transition ease-out duration-300"
      x-transition:enter-start="opacity-0 transform translate-y-2"
      x-transition:enter-end="opacity-100 transform translate-y-0"
      x-transition:leave="transition ease-in duration-200"
      x-transition:leave-start="opacity-100 transform translate-y-0"
      x-transition:leave-end="opacity-0 transform translate-y-2"
-     class="fixed top-20 right-4 z-50 max-w-md min-w-80"
+     class="app-toast max-w-md"
      x-cloak
      :class="notification.type === 'error' ? 'bg-red-50 border-red-200' : notification.type === 'success' ? 'bg-green-50 border-green-200' : notification.type === 'warning' ? 'bg-yellow-50 border-yellow-200' : 'bg-blue-50 border-blue-200'"
      style="border: 1px solid; border-radius: 0.75rem; padding: 1.25rem; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);">

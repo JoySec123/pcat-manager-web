@@ -1079,22 +1079,23 @@ def is_wwan_interface_enabled():
   try:
     # Check UCI configuration first - this reflects user intent
     net = _openwrt_uci_show_dict("network")
+    wwan_disabled = net.get("network.wwan.disabled", "")
     lte_disabled = net.get("network.wwan_lte.disabled", "")
     g5_disabled = net.get("network.wwan_5g.disabled", "")
     fm350_disabled = net.get("network.wwan_fm350.disabled", "")
 
     # If all are explicitly disabled, return False
-    if lte_disabled == "1" and g5_disabled == "1" and fm350_disabled == "1":
+    if wwan_disabled == "1" or (lte_disabled == "1" and g5_disabled == "1" and fm350_disabled == "1"):
       return False
 
     # If any interface is configured to be enabled, return True
     # This reflects the user's configuration choice regardless of connection status
-    if lte_disabled == "0" or g5_disabled == "0" or fm350_disabled == "0":
+    if wwan_disabled == "0" or lte_disabled == "0" or g5_disabled == "0" or fm350_disabled == "0":
       return True
 
     # Fallback to runtime checks for compatibility (same data as 'ifstatus',
     # via the persistent ubus connection instead of forking a process)
-    for wwan_iface in ("wwan_lte", "wwan_5g", "wwan_fm350"):
+    for wwan_iface in ("wwan", "wwan_lte", "wwan_5g", "wwan_fm350"):
       try:
         info = _openwrt_ubus_call(f"network.interface.{wwan_iface}", "status")
         if info and info.get("up", False):
@@ -1674,9 +1675,13 @@ def get_wan_ip():
   user_agent = (cfg.get("user_agent") or "").strip()
   if not sources:
     # Fall back to OEM-provisioned URLs, then built-in public services.
-    oem_urls = oem_config.get_ip_check_urls()
-    if not oem_urls:
-      oem_urls = ["https://api.ipify.org", "https://ifconfig.me/ip"]
+    oem_urls = [
+      "https://checkip.amazonaws.com",
+      "https://ipinfo.io/ip",
+    ] + oem_config.get_ip_check_urls() + [
+      "https://api.ipify.org",
+      "https://ifconfig.me/ip",
+    ]
     sources = _normalize_ip_sources(oem_urls)
   headers = {'User-Agent': user_agent or _get_wan_user_agent()}
   return _fetch_public_ip(sources, headers, False)
@@ -1813,7 +1818,7 @@ class App (threading.Thread):
     kernel_date_str = subprocess.check_output(["uname", "-v"], encoding="utf-8").strip() 
     #raw = "#0 SMP PREEMPT Wed Jul  2 09:59:17 2025", I want 6.12.28 - Jul 2 2025
     parts = kernel_date_str.split()
-    kernel_date = parts[4] + " " + parts[5] + " " + parts[7]
+    kernel_date = parts[-4] + " " + parts[-3] + " " + parts[-1]
     
     board_info["kernel"] = kernel_ver + " - " + kernel_date
     self.board_info = board_info

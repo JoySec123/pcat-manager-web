@@ -11,7 +11,7 @@
     {% include '_notification_standalone.html' %}
 
     <!-- Tab bar -->
-    <div class="flex space-x-1 overflow-x-auto border-b border-gray-300 px-1">
+    <div class="page-tabs flex space-x-1 overflow-x-auto border-b border-gray-300 px-1">
       <button @click="switchTab('files')" :class="tabClass('files')" class="whitespace-nowrap rounded-t px-4 py-2 text-sm font-semibold">{{locales.tab_storage}}</button>
       <button @click="switchTab('shares')" :class="tabClass('shares')" class="whitespace-nowrap rounded-t px-4 py-2 text-sm font-semibold">{{locales.tab_shares}}</button>
       <button @click="switchTab('remotes')" :class="tabClass('remotes')" class="whitespace-nowrap rounded-t px-4 py-2 text-sm font-semibold">{{locales.tab_remotes}}</button>
@@ -23,17 +23,17 @@
     </div>
 
     <!-- Storage: disks sidebar left, file panel right (stacked on phones) -->
-    <div x-show="tab == 'files'" class="mt-4 flex flex-col gap-4 lg:flex-row">
+    <div x-show="tab == 'files'" class="pcat-tab-panel mt-4 flex flex-col gap-4 lg:flex-row">
       <!-- Sidebar: only use Tailwind classes present in built app.css.
            lg:w-64 is NOT generated — using it left the rail at w-full and
            hid the file browser. lg:w-80 (20rem) is in the CSS. -->
       <div class="w-full flex-shrink-0 lg:w-80">{% include '_nas_disks.html' %}</div>
       <div class="min-w-0 flex-1">{% include '_nas_files.html' %}</div>
     </div>
-    <div x-show="tab == 'shares'">{% include '_nas_shares.html' %}</div>
-    <div x-show="tab == 'remotes'">{% include '_nas_remotes.html' %}</div>
-    <div x-show="tab == 'tasks'">{% include '_nas_tasks.html' %}</div>
-    <div x-show="tab == 'settings'">{% include '_nas_settings.html' %}</div>
+    <div x-show="tab == 'shares'" class="pcat-tab-panel">{% include '_nas_shares.html' %}</div>
+    <div x-show="tab == 'remotes'" class="pcat-tab-panel">{% include '_nas_remotes.html' %}</div>
+    <div x-show="tab == 'tasks'" class="pcat-tab-panel">{% include '_nas_tasks.html' %}</div>
+    <div x-show="tab == 'settings'" class="pcat-tab-panel">{% include '_nas_settings.html' %}</div>
 
     {% include '_nas_confirm_modal.html' %}
     {% include '_nas_dir_picker.html' %}

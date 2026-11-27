@@ -4,7 +4,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="container mx-auto w-full pt-10 pb-12 sm:pt-24 sm:pb-12 md:pt-28 lg:px-4" x-data="screen()" x-init="init()">
+<div class="screen-page container mx-auto w-full pt-10 pb-12 sm:pt-24 sm:pb-12 md:pt-28 lg:px-4" x-data="screen()" x-init="init()">
   <div class="flex items-center justify-between">
     <h1 class="px-1 py-4 font-bold uppercase text-gray-600">
       {{ locales["nav_screen"] }}
@@ -17,7 +17,7 @@
     <div class="grow rounded border bg-white shadow">
       <!-- tabs: 2 equal-width, span the full bar (Settings | Editor) -->
       <div class="flex items-center justify-between border-b grow">
-        <div class="flex items-stretch font-bold text-gray-600 grow">
+        <div class="page-tabs flex items-stretch font-bold text-gray-600 grow">
           <button @click="switch_tab('screen_settings')" :class="tab_page === 'screen_settings' ? 'border-b-2 border-b-pcatblue' : ''" class="flex-1 items-center border-x px-4 py-3">
             {{ locales["tab_screen_settings"] }}
           </button>
@@ -33,7 +33,7 @@
   </div>
 
   <!-- screen_settings panel -->
-  <div class="flex flex-wrap" x-show="tab_page === 'screen_settings'" x-cloak>
+  <div class="pcat-tab-panel flex flex-wrap" x-show="tab_page === 'screen_settings'" x-cloak>
     <!-- screen settings -->
     <div class="flex-grow bg-white shadow rounded flex flex-col overflow-y-auto mr-4 mb-4 pb-4">
       <div class="flex justify-between border-b p-3">
@@ -97,6 +97,15 @@
                     <option value="https">HTTPS</option>
                   </select>
                   <input type="text" x-model="basic.ping_site1" :placeholder="pingPlaceholder(basic.ping_type1)" class="w-48 text-center border rounded px-2 py-1"/>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td class="text-left font-semibold">{{ locales["ping_interval_seconds"] }}</td>
+              <td class="text-right font-semibold">
+                <div class="flex items-center justify-end gap-2">
+                  <input type="number" x-model.number="basic.ping_interval_seconds" min="1" max="3600" step="1" class="w-48 text-center border rounded px-2 py-1" />
+                  <span class="text-sm text-gray-500">{{ locales["unit_seconds"] }}</span>
                 </div>
               </td>
             </tr>
@@ -283,8 +292,65 @@
     </div>
   </div>
 
+  <div class="w-full bg-white shadow rounded flex flex-col mb-4">
+    <div class="flex items-center justify-between border-b p-3">
+      <h5 class="font-bold text-gray-600">{{ locales["advanced_theme_section_title"] | default("Advanced Themes") }}</h5>
+      <button x-show="hasAdvancedBackup" @click="restoreAdvancedBackup()" :disabled="applyingThemeKey !== null" class="rounded border border-gray-300 px-3 py-1 text-sm text-gray-600 hover:bg-gray-100">
+        {{ locales["advanced_theme_restore"] | default("Restore my layout") }}
+      </button>
+    </div>
+    <div class="p-4">
+      <p class="text-sm text-gray-600 leading-relaxed mb-4">{{ locales["advanced_theme_section_help"] | default("Full theme packages replace the page layouts, widgets and live data sources. Brightness, display timeout and SMS settings are preserved. Your current layout is backed up before the first application.") }}</p>
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <template x-for="t in advancedThemes.concat(userThemes)" :key="t.key">
+          <button @click="applyAdvancedTheme(t)" :disabled="applyingThemeKey !== null"
+                  class="group text-left rounded-xl border transition-all focus:outline-none"
+                  :class="activeAdvancedTheme === t.key ? 'border-pcatblue ring-2 ring-pcatblue/40 shadow' : 'border-gray-200 hover:border-gray-400 hover:shadow'">
+            <div class="rounded-t-xl px-3 py-3 font-mono flex flex-col gap-0.5" :style="`background:${rgbCss(t.bg || [0,0,0])}`">
+              <span class="text-[9px] tracking-widest" :style="`color:${rgbCss(t.colors.accent)}`">PUBLIC IP</span>
+              <span class="text-lg font-bold leading-none" :style="`color:${rgbCss(t.colors.primary)}`">--</span>
+              <span class="text-[9px]" :style="`color:${rgbCss(t.colors.data)}`">LIVE DATA + LAYOUT</span>
+            </div>
+            <div class="flex items-center justify-between px-3 py-2">
+              <span class="text-sm font-semibold text-gray-700" x-text="t.name"></span>
+              <span x-show="activeAdvancedTheme === t.key" class="text-[10px] font-bold text-white bg-pcatblue rounded-full px-2 py-0.5">{{ locales["theme_active"] | default("Active") }}</span>
+              <svg x-show="applyingThemeKey === 'advanced:' + t.key" class="animate-spin h-4 w-4 text-pcatblue" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+              </svg>
+            </div>
+          </button>
+        </template>
+      </div>
+      <div class="mt-5 rounded-xl border border-gray-200 p-4">
+        <h6 class="mb-3 font-semibold text-gray-700">{{ locales["advanced_theme_manage"] | default("Theme package manager") }}</h6>
+        <form class="flex flex-col gap-3 sm:flex-row sm:items-end" @submit.prevent="uploadThemePackage()">
+          <label for="theme-package-file" class="flex-1 text-sm text-gray-600">
+            {{ locales["advanced_theme_upload_label"] | default("Upload a JSON theme package (max 2 MiB)") }}
+            <input id="theme-package-file" name="theme" type="file" accept="application/json,.json" required
+                   class="mt-1 block w-full rounded border border-gray-300 p-2 text-sm" />
+          </label>
+          <button type="submit" :disabled="applyingThemeKey !== null" class="rounded bg-pcatblue px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+            {{ locales["advanced_theme_upload"] | default("Upload package") }}
+          </button>
+        </form>
+        <div class="mt-3 space-y-2" x-show="userThemes.length">
+          <template x-for="t in userThemes" :key="'manage-' + t.key">
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2 text-sm">
+              <span class="font-medium text-gray-700" x-text="t.name"></span>
+              <div class="flex gap-2">
+                <a :href="'/api/v1/screen/advanced-themes/' + t.key + '.json?download=1'" class="rounded border border-gray-300 px-3 py-1 text-gray-600 hover:bg-gray-100">{{ locales["advanced_theme_export"] | default("Export") }}</a>
+                <button type="button" @click="deleteUserTheme(t)" class="rounded border border-red-200 px-3 py-1 text-red-600 hover:bg-red-50">{{ locales["advanced_theme_delete"] | default("Delete") }}</button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- public_ip panel: configure the URLs used to resolve the LCD's PUBLIC IP -->
-  <div class="flex flex-wrap" x-show="tab_page === 'public_ip'" x-cloak>
+  <div class="pcat-tab-panel flex flex-wrap" x-show="tab_page === 'public_ip'" x-cloak>
     <div class="flex-grow bg-white shadow rounded flex flex-col overflow-y-auto mr-4 mb-4 pb-4">
       <div class="flex justify-between border-b p-3">
         <h5 class="font-bold text-gray-600">{{ locales["public_ip_title"] }}</h5>
@@ -359,7 +425,7 @@ URL: https://ipinfo.io/json        parser: json:ip</pre>
 
   <!-- merged Editor tab: top row = Canvas | Attributes | Live (3 equal cols);
        bottom row = full-width JSON with a Diff|Full toggle -->
-  <div x-show="tab_page === 'screen_editor'" x-cloak class="flex flex-col gap-4 bg-gray-100 p-2 rounded">
+  <div x-show="tab_page === 'screen_editor'" x-cloak class="pcat-tab-panel flex flex-col gap-4 bg-gray-100 p-2 rounded">
 
   <!-- top row: three equal-width columns (each exactly 1/3 via grid), each its own card.
        grid-cols-3 + min-w-0 keeps the thirds equal at every width and never wraps -->
@@ -1154,6 +1220,7 @@ URL: https://ipinfo.io/json        parser: json:ip</pre>
       basic: {
         ping_site0: "",
         ping_site1: "",
+        ping_interval_seconds: 1,
         // Probe mode per ping row: "icmp" (default), "tcp" (one TCP handshake
         // to host[:port], port 443 when omitted) or "http" (one GET, Google
         // gen_204 style — any HTTP response counts as up).
@@ -1224,9 +1291,44 @@ URL: https://ipinfo.io/json        parser: json:ip</pre>
           colors: { primary: [255,150,50], accent: [255,90,64],  data: [255,214,180] } },
         { key: "midnight",     name: "Midnight",     bg: [3,10,26],
           colors: { primary: [90,220,255], accent: [130,150,255], data: [215,232,255] } },
+        { key: "claude_light", name: "Claude Light", bg: [240,238,230],
+          colors: { primary: [217,119,87], accent: [217,119,87], data: [25,25,25] } },
+        { key: "claude_dark",  name: "Claude Dark",  bg: [30,29,26],
+          colors: { primary: [217,119,87], accent: [217,119,87], data: [245,244,239] } },
+        { key: "codex_light",  name: "Codex Light",  bg: [240,238,230],
+          colors: { primary: [13,13,13], accent: [107,107,107], data: [13,13,13] } },
+        { key: "codex_dark",   name: "Codex Dark",   bg: [13,13,13],
+          colors: { primary: [242,242,242], accent: [107,107,107], data: [242,242,242] } },
+        { key: "matrix",       name: "Matrix",       bg: [0,10,2],
+          colors: { primary: [0,255,65], accent: [150,255,180], data: [0,255,65] } },
+        { key: "acid",         name: "Acid",         bg: [0,0,0],
+          colors: { primary: [200,255,0], accent: [112,120,128], data: [230,240,255] } },
+        { key: "hud",          name: "HUD",          bg: [11,13,16],
+          colors: { primary: [54,197,240], accent: [126,138,150], data: [242,246,248] } },
+        { key: "synthwave",    name: "Synthwave",    bg: [13,2,33],
+          colors: { primary: [255,70,40], accent: [190,140,235], data: [255,210,230] } },
+        { key: "neon",         name: "Neon",         bg: [10,4,22],
+          colors: { primary: [160,139,224], accent: [255,70,160], data: [240,235,255] } },
+        { key: "pcat_slate",   name: "PCAT Slate",   bg: [5,9,13],
+          colors: { primary: [54,197,240], accent: [140,160,174], data: [242,246,248] } },
+      ],
+      advancedThemes: [
+        { key: "claude_light", name: "Claude Light", bg: [240,238,230], colors: { primary: [217,119,87], accent: [98,94,85], data: [25,25,25] } },
+        { key: "claude_dark", name: "Claude Dark", bg: [30,29,26], colors: { primary: [217,119,87], accent: [203,199,189], data: [245,244,239] } },
+        { key: "codex_light", name: "Codex Light", bg: [240,238,230], colors: { primary: [13,13,13], accent: [107,107,107], data: [13,13,13] } },
+        { key: "codex_dark", name: "Codex Dark", bg: [13,13,13], colors: { primary: [242,242,242], accent: [107,107,107], data: [242,242,242] } },
+        { key: "matrix", name: "Matrix", bg: [0,10,2], colors: { primary: [0,255,65], accent: [0,150,60], data: [150,255,180] } },
+        { key: "acid", name: "Acid", bg: [0,0,0], colors: { primary: [200,255,0], accent: [112,120,128], data: [230,240,255] } },
+        { key: "hud", name: "HUD", bg: [11,13,16], colors: { primary: [54,197,240], accent: [126,138,150], data: [242,246,248] } },
+        { key: "synthwave", name: "Synthwave", bg: [13,2,33], colors: { primary: [255,70,40], accent: [190,140,235], data: [255,210,230] } },
+        { key: "neon", name: "Neon", bg: [10,4,22], colors: { primary: [160,139,224], accent: [255,70,160], data: [240,235,255] } },
+        { key: "pcat_slate", name: "PCAT Slate", bg: [5,9,13], colors: { primary: [54,197,240], accent: [140,160,174], data: [242,246,248] } },
       ],
       // key of the theme saved in user_config (color_theme), for the Active badge
       activeTheme: "",
+      activeAdvancedTheme: "",
+      hasAdvancedBackup: false,
+      userThemes: [],
       // theme key currently being applied (null = idle); doubles as a lock
       applyingThemeKey: null,
       // The single editable palette behind the "Pick Your Own" card. Hand
@@ -1295,6 +1397,7 @@ URL: https://ipinfo.io/json        parser: json:ip</pre>
 
         // load data for all panels
         this.loadSettings();
+        this.loadUserThemes();
         this.loadEditor();
         this.loadSmsLimit();
         this.loadVisual();
@@ -1479,6 +1582,7 @@ URL: https://ipinfo.io/json        parser: json:ip</pre>
 
           this.basic.ping_site0 = cfg.ping_site0 || "taobao.com";
           this.basic.ping_site1 = cfg.ping_site1 || "photonicat.com";
+          this.basic.ping_interval_seconds = cfg.ping_interval_seconds || 1;
           this.basic.ping_type0 = cfg.ping_type0 || "icmp";
           this.basic.ping_type1 = cfg.ping_type1 || "icmp";
           this.basic.dim_battery = this.splitDuration(
@@ -1489,7 +1593,9 @@ URL: https://ipinfo.io/json        parser: json:ip</pre>
           this.basic.screen_min_brightness = cfg.screen_min_brightness || 0;
           this.basic.show_sms                  = cfg.show_sms !== false;
           this.basic.sms_limit_for_screen      = cfg.sms_limit_for_screen || 5;
-          this.activeTheme                     = cfg.color_theme || "";
+          this.activeAdvancedTheme = (cfg.color_theme || "").startsWith("advanced:") ? cfg.color_theme.substring(9) : "";
+          this.activeTheme = this.activeAdvancedTheme ? "" : (cfg.color_theme || "");
+          this.hasAdvancedBackup = !!cfg.advanced_theme_backup;
           // Restore the hand-picked swatches so reopening the page shows the
           // colours actually in use rather than resetting to the defaults.
           let ct = cfg.custom_theme;
@@ -1566,6 +1672,7 @@ URL: https://ipinfo.io/json        parser: json:ip</pre>
             screen_dimmer_time_on_dc_seconds:      this.dimSeconds(this.basic.dim_charger),
             ping_site0:                           this.basic.ping_site0,
             ping_site1:                           this.basic.ping_site1,
+            ping_interval_seconds:                Math.max(1, Math.min(3600, this.basic.ping_interval_seconds || 1)),
             ping_type0:                           this.basic.ping_type0,
             ping_type1:                           this.basic.ping_type1,
             screen_max_brightness:                this.basic.screen_max_brightness,
@@ -2555,6 +2662,145 @@ URL: https://ipinfo.io/json        parser: json:ip</pre>
         });
       },
 
+      async loadUserThemes() {
+        try {
+          const response = await fetch("/api/v1/screen/advanced-themes");
+          if (!response.ok) throw new Error("theme list load failed");
+          const data = await response.json();
+          this.userThemes = data.themes || [];
+        } catch (e) {
+          console.error("Load user themes failed", e);
+        }
+      },
+
+      async uploadThemePackage() {
+        if (this.applyingThemeKey) return;
+        const input = document.getElementById("theme-package-file");
+        if (!input || !input.files.length) return;
+        this.applyingThemeKey = "upload";
+        try {
+          const form = new FormData();
+          form.append("theme", input.files[0]);
+          const response = await fetch("/api/v1/screen/advanced-themes", { method: "POST", body: form });
+          const data = await response.json();
+          if (!response.ok || data.status === "failed") throw new Error(data.message || "upload failed");
+          input.value = "";
+          await this.loadUserThemes();
+          this.showNotification("{{ locales['advanced_theme_uploaded'] | default('Theme package uploaded.') }}", "主题包上传成功，现在可以应用。", "success");
+        } catch (e) {
+          this.showNotification(e.message || "{{ locales['advanced_theme_upload_error'] | default('Theme upload failed.') }}", e.message || "主题包上传失败。", "error");
+        } finally {
+          this.applyingThemeKey = null;
+        }
+      },
+
+      async deleteUserTheme(t) {
+        if (this.applyingThemeKey || !window.confirm("{{ locales['advanced_theme_delete_confirm'] | default('Delete this theme package?') }}")) return;
+        this.applyingThemeKey = "delete:" + t.key;
+        try {
+          const response = await fetch("/api/v1/screen/advanced-themes/" + t.key + ".json", { method: "DELETE" });
+          const data = await response.json();
+          if (!response.ok || data.status === "failed") throw new Error(data.message || "delete failed");
+          if (this.activeAdvancedTheme === t.key) this.activeAdvancedTheme = "";
+          await this.loadUserThemes();
+          this.showNotification("{{ locales['advanced_theme_deleted'] | default('Theme package deleted.') }}", "主题包已删除。", "success");
+        } catch (e) {
+          this.showNotification(e.message || "{{ locales['advanced_theme_delete_error'] | default('Theme delete failed.') }}", e.message || "主题包删除失败。", "error");
+        } finally {
+          this.applyingThemeKey = null;
+        }
+      },
+
+      async applyAdvancedTheme(t) {
+        if (this.applyingThemeKey) return;
+        this.applyingThemeKey = "advanced:" + t.key;
+        try {
+          const [presetRes, usrRes, defRes] = await Promise.all([
+            fetch(t.custom ? "/api/v1/screen/advanced-themes/" + t.key + ".json" : "/static/advanced-themes/" + t.key + ".json"),
+            fetch("/api/v1/screen/user_config.json"),
+            fetch("/api/v1/screen/default_config.json"),
+          ]);
+          if (!presetRes.ok || !usrRes.ok || !defRes.ok) throw new Error("theme package load failed");
+          const preset = await presetRes.json();
+          const usr = await usrRes.json();
+          const def = await defRes.json();
+          if (!preset.display_template || typeof preset.display_template.elements !== "object") {
+            throw new Error("invalid theme package");
+          }
+          if (!usr.advanced_theme_backup) {
+            usr.advanced_theme_backup = {
+              display_template: JSON.parse(JSON.stringify(
+                usr.display_template || def.display_template || { elements: {} })),
+              custom_metrics: JSON.parse(JSON.stringify(
+                usr.custom_metrics || def.custom_metrics || {})),
+              color_theme: usr.color_theme || "",
+            };
+          }
+          usr.display_template = preset.display_template;
+          usr.custom_metrics = preset.custom_metrics || {};
+          usr.color_theme = "advanced:" + t.key;
+          const saveRes = await fetch("/api/v1/screen/user_config.json", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(usr),
+          });
+          if (!saveRes.ok) throw new Error("theme package save failed");
+          this.activeAdvancedTheme = t.key;
+          this.activeTheme = "";
+          this.hasAdvancedBackup = true;
+          this.templateBg = Array.isArray(preset.display_template.bg_color)
+            ? preset.display_template.bg_color.slice() : null;
+          await this.syncFavicon(t.colors && t.colors.primary);
+          this.editor = JSON.stringify(usr, null, 2);
+          this.savedEditor = this.editor;
+          await this.loadVisual().catch(() => {});
+          this.bumpFrame(true);
+          this.showNotification("{{ locales['theme_applied'] | default('Theme applied.') }}", "高级主题已应用，完整布局和数据源已更新。", "success");
+        } catch (e) {
+          console.error("Apply advanced theme failed", e);
+          this.showNotification("{{ locales['theme_apply_error'] | default('Error applying theme.') }}", "高级主题应用失败，当前布局未改变。", "error");
+        } finally {
+          this.applyingThemeKey = null;
+        }
+      },
+
+      async restoreAdvancedBackup() {
+        if (this.applyingThemeKey) return;
+        this.applyingThemeKey = "restore";
+        try {
+          const usrRes = await fetch("/api/v1/screen/user_config.json");
+          if (!usrRes.ok) throw new Error("layout load failed");
+          const usr = await usrRes.json();
+          const backup = usr.advanced_theme_backup;
+          if (!backup) throw new Error("no layout backup");
+          usr.display_template = backup.display_template || { elements: {} };
+          usr.custom_metrics = backup.custom_metrics || {};
+          usr.color_theme = backup.color_theme || "";
+          delete usr.advanced_theme_backup;
+          const saveRes = await fetch("/api/v1/screen/user_config.json", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(usr),
+          });
+          if (!saveRes.ok) throw new Error("layout restore failed");
+          this.activeAdvancedTheme = "";
+          this.activeTheme = usr.color_theme;
+          this.hasAdvancedBackup = false;
+          this.templateBg = Array.isArray(usr.display_template.bg_color)
+            ? usr.display_template.bg_color.slice() : null;
+          this.editor = JSON.stringify(usr, null, 2);
+          this.savedEditor = this.editor;
+          await this.loadVisual().catch(() => {});
+          this.bumpFrame(true);
+          this.showNotification("{{ locales['advanced_theme_restored'] | default('Your layout has been restored.') }}", "已恢复您之前的自定义布局。", "success");
+        } catch (e) {
+          console.error("Restore advanced backup failed", e);
+          this.showNotification("{{ locales['theme_apply_error'] | default('Error applying theme.') }}", "恢复自定义布局失败。", "error");
+        } finally {
+          this.applyingThemeKey = null;
+        }
+      },
+
       // Apply a theme: recolor the device's CURRENT effective layout (user
       // layout if saved, else the default) and save it as user_config. The
       // firmware re-merges on save, so the LCD updates live — no restart.
@@ -2606,6 +2852,7 @@ URL: https://ipinfo.io/json        parser: json:ip</pre>
             body: JSON.stringify(usr),
           });
           this.activeTheme = t.key;
+          this.activeAdvancedTheme = "";
           this.templateBg = Array.isArray(t.bg) ? t.bg.slice() : null;
           // Mirror the theme onto the browser tab icon, so the LCD and the
           // web UI carry the same colour.

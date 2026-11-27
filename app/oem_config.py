@@ -323,6 +323,8 @@ def get_oem_image(key):
 
 def get_logo_uri():
     """Get logo URI - serves from /oem/image/ if available, else static fallback."""
+    if os.path.exists("static/pcat2-logo.png"):
+        return "/static/pcat2-logo.png"
     oem = get_oem()
     images = oem.get("images", {})
     if "logo_svg" in images:
@@ -339,6 +341,8 @@ def get_logo_uri():
 
 def get_text_logo_uri():
     """Get text logo URI."""
+    if os.path.exists("static/pcat2-logo.png"):
+        return "/static/pcat2-logo.png"
     oem = get_oem()
     images = oem.get("images", {})
     if "logo_text_png" in images:
@@ -358,6 +362,15 @@ def get_favicon_uri(size):
         "ico": "favicon_ico",
         "apple": "apple_touch_icon_png"
     }
+    custom_map = {
+        16: "/static/pcat2-favicon-16.png",
+        32: "/static/pcat2-favicon-32.png",
+        "ico": "/static/pcat2-favicon.ico",
+        "apple": "/static/apple-touch-icon.png",
+    }
+    custom = custom_map.get(size)
+    if custom and os.path.exists(custom.lstrip("/")):
+        return custom
     key = key_map.get(size)
     if key and key in images:
         return f"/oem/image/{key}"
