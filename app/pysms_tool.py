@@ -88,6 +88,7 @@ import serial
 import time
 import sys
 import json
+import select
 import signal
 import re
 from datetime import datetime
@@ -718,7 +719,36 @@ class SMSTool:
                             print(f"\033[33mWarning: Could not restore serial timeout: {e}\033[0m", file=sys.stderr)
         
         return responses
-    
+
+    def _wait_for_prompt(self, timeout: int = 10) -> Optional[str]:
+        deadline = time.monotonic() + timeout
+        response = bytearray()
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            if self._external_serial:
+                ready, _writable, _exceptional = select.select(
+                    [self.serial_port], [], [], remaining)
+                if not ready:
+                    return None
+                chunk = self.serial_port.read(1)
+            else:
+                original_timeout = self.serial_port.timeout
+                try:
+                    self.serial_port.timeout = min(remaining, original_timeout or remaining)
+                    chunk = self.serial_port.read(1)
+                finally:
+                    self.serial_port.timeout = original_timeout
+            if not chunk:
+                return None
+            response.extend(chunk)
+            text = response.decode('utf-8', errors='ignore')
+            if chunk == b'>':
+                return text
+            if chunk.endswith(b'\n') and ('ERROR' in text):
+                return text
+
     def send_sms(self, phone: str, message: str, json_output: bool = False) -> bool:
         """Send SMS message using PDU mode for all numbers (supports GSM 7-bit and UCS2)"""
         if self.debug:
@@ -807,22 +837,16 @@ class SMSTool:
         self.serial_port.flush()
 
         # Wait for '>' prompt from modem before sending PDU data (FM350-GL requirement)
-        prompt_received = False
-        prompt_timeout = time.time() + 10  # 10 second timeout for prompt
-        while time.time() < prompt_timeout:
-            line = self.serial_port.readline().decode(errors='ignore').strip()
-            if self.debug and line:
-                print(f"\033[43m[RECV] {line}\033[0m", file=sys.stderr)
-            if line == '>':
-                prompt_received = True
-                break
-            elif '+CMS ERROR:' in line or line == 'ERROR':
-                status_info["error"] = f"Modem rejected CMGS command: {line}"
-                if not json_output:
-                    print(f"\033[31mModem rejected CMGS command: {line}\033[0m", file=sys.stderr)
-                return False, status_info
+        prompt = self._wait_for_prompt(timeout=10)
+        if self.debug and prompt:
+            print(f"\033[43m[RECV] {prompt}\033[0m", file=sys.stderr)
+        if prompt and ('+CMS ERROR:' in prompt or prompt.strip().endswith('ERROR')):
+            status_info["error"] = f"Modem rejected CMGS command: {prompt.strip()}"
+            if not json_output:
+                print(f"\033[31m{status_info['error']}\033[0m", file=sys.stderr)
+            return False, status_info
 
-        if not prompt_received:
+        if prompt is None or '>' not in prompt:
             status_info["error"] = "Modem did not send '>' prompt for PDU input"
             if not json_output:
                 print(f"\033[31mTimeout waiting for '>' prompt from modem\033[0m", file=sys.stderr)
@@ -927,22 +951,16 @@ class SMSTool:
             self.serial_port.flush()
 
             # Wait for '>' prompt from modem before sending message data (FM350-GL requirement)
-            prompt_received = False
-            prompt_timeout = time.time() + 10  # 10 second timeout for prompt
-            while time.time() < prompt_timeout:
-                line = self.serial_port.readline().decode(errors='ignore').strip()
-                if self.debug and line:
-                    print(f"\033[43m[RECV] {line}\033[0m", file=sys.stderr)
-                if line == '>':
-                    prompt_received = True
-                    break
-                elif '+CMS ERROR:' in line or line == 'ERROR':
-                    status_info["error"] = f"Modem rejected CMGS command: {line}"
-                    if not json_output:
-                        print(f"\033[31mModem rejected CMGS command: {line}\033[0m", file=sys.stderr)
-                    return False, status_info
+            prompt = self._wait_for_prompt(timeout=10)
+            if self.debug and prompt:
+                print(f"\033[43m[RECV] {prompt}\033[0m", file=sys.stderr)
+            if prompt and ('+CMS ERROR:' in prompt or prompt.strip().endswith('ERROR')):
+                status_info["error"] = f"Modem rejected CMGS command: {prompt.strip()}"
+                if not json_output:
+                    print(f"\033[31m{status_info['error']}\033[0m", file=sys.stderr)
+                return False, status_info
 
-            if not prompt_received:
+            if prompt is None or '>' not in prompt:
                 status_info["error"] = "Modem did not send '>' prompt for message input"
                 if not json_output:
                     print(f"\033[31mTimeout waiting for '>' prompt from modem\033[0m", file=sys.stderr)
@@ -971,22 +989,16 @@ class SMSTool:
             self.serial_port.flush()
 
             # Wait for '>' prompt from modem before sending message data (FM350-GL requirement)
-            prompt_received = False
-            prompt_timeout = time.time() + 10  # 10 second timeout for prompt
-            while time.time() < prompt_timeout:
-                line = self.serial_port.readline().decode(errors='ignore').strip()
-                if self.debug and line:
-                    print(f"\033[43m[RECV] {line}\033[0m", file=sys.stderr)
-                if line == '>':
-                    prompt_received = True
-                    break
-                elif '+CMS ERROR:' in line or line == 'ERROR':
-                    status_info["error"] = f"Modem rejected CMGS command: {line}"
-                    if not json_output:
-                        print(f"\033[31mModem rejected CMGS command: {line}\033[0m", file=sys.stderr)
-                    return False, status_info
+            prompt = self._wait_for_prompt(timeout=10)
+            if self.debug and prompt:
+                print(f"\033[43m[RECV] {prompt}\033[0m", file=sys.stderr)
+            if prompt and ('+CMS ERROR:' in prompt or prompt.strip().endswith('ERROR')):
+                status_info["error"] = f"Modem rejected CMGS command: {prompt.strip()}"
+                if not json_output:
+                    print(f"\033[31m{status_info['error']}\033[0m", file=sys.stderr)
+                return False, status_info
 
-            if not prompt_received:
+            if prompt is None or '>' not in prompt:
                 status_info["error"] = "Modem did not send '>' prompt for message input"
                 if not json_output:
                     print(f"\033[31mTimeout waiting for '>' prompt from modem\033[0m", file=sys.stderr)
