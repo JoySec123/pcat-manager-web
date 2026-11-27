@@ -124,6 +124,17 @@ class CellCommandTests(unittest.TestCase):
         identities = {(row['rat'], row['arfcn'], row['pci']) for row in result['cells']}
         self.assertEqual(identities, {('LTE', 1234, 321), ('LTE', 1235, 322), ('NR', 504990, 299)})
 
+    def test_active_scan_rejects_concurrent_request(self):
+        client = self.make_client()
+        cell._active_scan_lock.acquire()
+        try:
+            with self.assertRaises(cell.CellAdvancedError) as raised:
+                cell.scan(client, active=True)
+            self.assertEqual(raised.exception.status, 409)
+            client.at_command.assert_not_called()
+        finally:
+            cell._active_scan_lock.release()
+
     def test_lock_requires_readback_match(self):
         client = self.make_client(lock_4g=0)
         with self.assertRaises(cell.CellAdvancedError):

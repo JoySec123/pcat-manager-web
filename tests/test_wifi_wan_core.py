@@ -1194,6 +1194,20 @@ class ProbeConnectivityTest(WifiWanHarness):
         self.assertEqual(wifi_wan._probe_connectivity('eth0'), 'online')
         self.assertEqual(attempts, [65534, 9911, 9912])
 
+    def test_icmp_fallback_covers_non_fakeip_transparent_proxy(self):
+        self._patch(wifi_wan, '_probe_once', lambda *args, **kwargs: 'offline')
+        self._patch(wifi_wan, '_fakeip_poisoned', lambda: False)
+        self._patch(wifi_wan, '_proxy_redirect_active', lambda: True)
+        self._patch(wifi_wan, '_icmp_probe', lambda dev: True)
+        self.assertEqual(wifi_wan._probe_connectivity('eth0'), 'online')
+
+    def test_icmp_alone_is_not_online_without_transparent_proxy(self):
+        self._patch(wifi_wan, '_probe_once', lambda *args, **kwargs: 'offline')
+        self._patch(wifi_wan, '_fakeip_poisoned', lambda: False)
+        self._patch(wifi_wan, '_proxy_redirect_active', lambda: False)
+        self._patch(wifi_wan, '_icmp_probe', lambda dev: True)
+        self.assertEqual(wifi_wan._probe_connectivity('eth0'), 'offline')
+
     def test_icmp_fallback_does_not_hide_a_captive_portal(self):
         self._patch(wifi_wan, '_probe_once', lambda *args, **kwargs: 'portal')
         self._patch(wifi_wan, '_fakeip_poisoned', lambda: True)

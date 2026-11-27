@@ -1097,6 +1097,15 @@ def _probe_once(l3dev, doh_url=None, bypass_gid=None, record=None):
 _ICMP_PROBE_TARGETS = ("223.5.5.5", "1.1.1.1")
 
 
+def _proxy_redirect_active():
+    try:
+        result = subprocess.run(["ip", "-4", "rule", "show"],
+                                capture_output=True, text=True, timeout=3)
+        return result.returncode == 0 and "fwmark" in result.stdout
+    except Exception:
+        return False
+
+
 def _icmp_probe(l3dev):
     for target in _ICMP_PROBE_TARGETS:
         try:
@@ -1125,8 +1134,9 @@ def _probe_connectivity(l3dev, record=None):
     and use one hardened round as arbitration before calling the link bad, so
     a proxy in a non-fake-ip mode can't fail a healthy uplink either. The
     hardened round rotates DoH resolvers so one blocked resolver can't wedge
-    the verdict. If every proxy bypass fails, ICMP over the physical interface
-    provides a proxy-independent last resort without hiding an HTTP portal.
+    the verdict. If every proxy bypass fails while transparent redirection is
+    active, ICMP over the physical interface is the last resort. It is never
+    used by itself to declare an unproxied or HTTP-portal network online.
 
     `record` is passed through to _note_portal_url: a caller probing some other
     slot's netdev hands in its own {'url': ''} so the login page it finds is
@@ -1157,7 +1167,8 @@ def _probe_connectivity(l3dev, record=None):
         if result == "offline":
             # 'portal' from either form beats a bare timeout for diagnostics.
             result = hardened
-    if result == "offline" and _icmp_probe(l3dev):
+    if result == "offline" and (_fakeip_poisoned() or _proxy_redirect_active()) \
+            and _icmp_probe(l3dev):
         return "online"
     return result
 

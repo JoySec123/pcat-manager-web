@@ -1,4 +1,5 @@
 import csv
+import threading
 from functools import wraps
 
 
@@ -157,11 +158,21 @@ def validate_lock(rat, arfcn, pci):
     return rat, arfcn, pci
 
 
+_active_scan_lock = threading.Lock()
+
+
 def _serial_transaction(function):
     @wraps(function)
     def run(client, *args, **kwargs):
-        with client.serial_lock:
-            return function(client, *args, **kwargs)
+        active = function.__name__ == 'scan' and kwargs.get('active', False)
+        if active and not _active_scan_lock.acquire(blocking=False):
+            raise CellAdvancedError('cell scan already in progress', 409)
+        try:
+            with client.serial_lock:
+                return function(client, *args, **kwargs)
+        finally:
+            if active:
+                _active_scan_lock.release()
     return run
 
 
