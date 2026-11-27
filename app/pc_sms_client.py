@@ -680,9 +680,12 @@ CREATE INDEX IF NOT EXISTS idx_sms_hook_history_success ON sms_hook_history(succ
                 return False
             
             # Log more details for debugging emoji issues
+            self.last_error = None
             if not send_success:
+                self.last_error = (getattr(sms_tool, 'last_status', {}).get('error')
+                                   or 'SMS send failed')
                 print(f"SMS send reported as failed but may have been delivered. Text contains emojis: {any(ord(c) > 127 for c in sms_text)}")
-                pcat_logger.logger.warning(f"SMSTool reported SMS send failure for message to {send_to_number}, but message may have been delivered")
+                pcat_logger.logger.warning(f"SMSTool reported SMS send failure for message to {send_to_number}: {self.last_error}")
                 
         except Exception as e:
             print(f"send_sms error: {e}")

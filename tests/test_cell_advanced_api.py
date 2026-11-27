@@ -102,5 +102,25 @@ class CellAdvancedApiTests(unittest.TestCase):
             self.assertTrue(getattr(web, name)._pcat_auth_wrapped)
 
 
+class SmsApiTests(unittest.TestCase):
+    def setUp(self):
+        web.flask_app.config['TESTING'] = True
+        self.client = web.flask_app.test_client()
+        with self.client.session_transaction() as session:
+            session['username'] = 'admin'
+            session['_csrf_token'] = CSRF
+
+    def test_failed_sms_returns_the_modem_error(self):
+        web.pc_app.sms_client = MagicMock()
+        web.pc_app.sms_client.last_error = "Modem did not send '>' prompt for PDU input"
+        with patch.object(web.pc_app.sms_client, 'send_sms', return_value=False):
+            response = self.client.post('/api/v2/modem/sms/send.json',
+                                        json={'send_to': '10086', 'msg': '流量'},
+                                        headers=HEADERS)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()['status'], 'failed')
+        self.assertIn("did not send '>' prompt", response.get_json()['message'])
+
+
 if __name__ == '__main__':
     unittest.main()

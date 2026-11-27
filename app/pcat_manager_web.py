@@ -8108,6 +8108,7 @@ def api_model_sms_send_v2():
         invalidate_sms_cache()
     else:
         response_json["status"] = "failed"
+        response_json["message"] = getattr(pc_app.sms_client, 'last_error', None) or 'SMS send failed'
     print("Send to", send_to_number, send_msg)
     rsp = make_response(response_json)
     rsp.headers['Content-Type'] = 'application/json'

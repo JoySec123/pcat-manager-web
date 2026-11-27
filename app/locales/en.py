@@ -368,6 +368,7 @@ LOCALES = {
                 "tab_sms_box": "SMS Inbox",
                 "tab_modem_adv": "Modem Settings",
                 "tab_modem_hook": "SMS Hook",
+                "sms_sending": "Sending…",
                 "tab_cell_advanced": "Cell Advanced",
                 "cell_advanced_subtitle": "Manually scan serving and neighbour cells, and verify cell lock state.",
                 "cell_scan": "Scan",

@@ -42,6 +42,18 @@ class CellAdvancedTemplateTests(unittest.TestCase):
         self.assertIn('response.ok', self.panel)
         self.assertIn('executeConfirm', self.panel)
 
+    def test_create_table_uses_the_existing_button_style(self):
+        self.assertIn('createHookHistoryTable()', self.modem)
+        self.assertNotIn('bg-purple-600', self.modem)
+        self.assertIn('bg-pcatblue', self.modem)
+
+    def test_send_sms_has_pending_state_and_error_handling(self):
+        modal = Path(__file__).resolve().parents[1].joinpath('app/templates/_send_message_modal.html').read_text(encoding='utf-8')
+        self.assertIn('sending_sms', self.modem)
+        self.assertIn('response.ok', self.modem)
+        self.assertIn('.catch', self.modem)
+        self.assertIn(':disabled="sending_sms"', modal)
+
 
 if __name__ == '__main__':
     unittest.main()

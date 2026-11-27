@@ -895,7 +895,7 @@
                 <button @click="testHookHistory()" class="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 text-sm">
                   Test API
                 </button>
-                <button @click="createHookHistoryTable()" class="px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 text-sm">
+                <button @click="createHookHistoryTable()" class="px-4 py-2 bg-pcatblue text-white rounded-md hover:bg-blue-700 text-sm">
                   Create Table
                 </button>
                 <button @click="insertTestRecord()" class="px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 text-sm">
@@ -1588,6 +1588,7 @@ Recent console logs should show more API details.`;
 
       sms_target: "",
       sms_text: "",
+      sending_sms: false,
       modem_temperature: "",
       modem_temperature_is_decimal: false,
       modem_isp_details: "",
@@ -2332,6 +2333,7 @@ Recent console logs should show more API details.`;
       },
 
       send_sms() {
+        if (this.sending_sms) return;
         const reg = /^\+?[0-9]{3,20}$/;
         if (!this.sms_target.match(reg)) {
           this.showNotification("{{locales['alert_number_invalid']}}", "电话号码无效", 'error');
@@ -2343,22 +2345,27 @@ Recent console logs should show more API details.`;
           this.showNotification(`Message too long (${smsInfo.parts} parts). Please keep to 1 SMS.`, `消息太长（${smsInfo.parts} 部分）。请保持 1 条短信。`, 'error');
           return;
         }
+        this.sending_sms = true;
         const send_message_data = JSON.stringify({ send_to: this.sms_target, msg: this.sms_text });
         fetch("/api/v2/modem/sms/send.json", { body: send_message_data, method: "POST", headers: { "Content-Type": "application/json" } })
-          .then((response) => response.json())
-          .then((data) => {
-            if (data.status === "ok") {
-              setTimeout(() => {
-                this.sms_target = "";
-                this.sms_text = "";
-                this.sendbox_open = false;
-                this.selected_message = null;
-                // Refresh SMS list to include the sent message
-                this.fetch_sms_list();
-              }, 3000);
-            } else {
-              this.showNotification("{{locales['alert_send_failed_simple']}}", "发送失败", 'error');
-            }
+          .then(async (response) => {
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.message || `HTTP ${response.status}`);
+            if (data.status !== "ok") throw new Error(data.message || "{{locales['alert_send_failed_simple']}}");
+            setTimeout(() => {
+              this.sms_target = "";
+              this.sms_text = "";
+              this.sendbox_open = false;
+              this.selected_message = null;
+              // Refresh SMS list to include the sent message
+              this.fetch_sms_list();
+            }, 3000);
+          })
+          .catch((error) => {
+            this.showNotification(error.message, `发送失败：${error.message}`, 'error');
+          })
+          .finally(() => {
+            this.sending_sms = false;
           });
       },
 

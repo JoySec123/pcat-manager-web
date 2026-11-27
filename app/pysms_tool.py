@@ -726,14 +726,16 @@ class SMSTool:
 
         self._open_serial()
         try:
-            # Always use PDU mode - more reliable than text mode on FM350-GL
             success, status_info = self._send_sms_pdu_mode(phone, message, json_output)
-            
+            if not success and "did not send '>' prompt" in (status_info.get('error') or ''):
+                success, status_info = self._send_sms_text_mode(phone, message, json_output)
+            self.last_status = status_info
+
             # Output JSON status if requested
             if json_output:
                 import json
                 print(json.dumps(status_info, indent=2))
-            
+
             return success
             
         finally:

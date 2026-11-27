@@ -369,6 +369,7 @@ LOCALES = {
                 "tab_sms_box": "短信箱",
                 "tab_modem_adv": "Modem 设置",
                 "tab_modem_hook": "短信转发",
+                "sms_sending": "正在发送…",
                 "tab_cell_advanced": "高级后台",
                 "cell_advanced_subtitle": "手动扫描主小区和邻区，并核实基站锁定状态。",
                 "cell_scan": "手动扫描",
