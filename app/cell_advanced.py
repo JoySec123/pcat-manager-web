@@ -122,3 +122,83 @@ def validate_lock(rat, arfcn, pci):
     if not 0 <= arfcn <= arfcn_max or not 0 <= pci <= 1007:
         raise CellAdvancedError('lock parameters out of range', 400)
     return rat, arfcn, pci
+
+
+def _at(client, command, timeout=8.0):
+    response = client.at_command(command, timeout=timeout)
+    if response is None:
+        raise CellAdvancedError('modem serial timeout or busy')
+    if 'ERROR' in response.upper():
+        raise CellAdvancedError('modem rejected command: ' + response.strip())
+    return response
+
+
+def _parse_lock(text, rat):
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line.startswith('+QNWLOCK:'):
+            continue
+        try:
+            parts = next(csv.reader([line], skipinitialspace=True))
+        except (csv.Error, StopIteration):
+            continue
+        state = _number(_field(parts, 1))
+        if state == 0:
+            return None
+        if state == 1:
+            arfcn = _number(_field(parts, 2))
+            pci = _number(_field(parts, 3))
+            if arfcn is not None and pci is not None:
+                return {'rat': rat, 'arfcn': arfcn, 'pci': pci}
+    return None
+
+
+def _query_lock(client, rat):
+    family = 'common/4g' if rat == 'LTE' else 'common/5g'
+    response = client.at_command(f'AT+QNWLOCK="{family}"', timeout=8.0)
+    if response is None:
+        raise CellAdvancedError('modem serial timeout or busy')
+    if 'ERROR' in response.upper():
+        return None
+    return _parse_lock(response, rat)
+
+
+def scan(client):
+    serving_text = _at(client, 'AT+QENG="servingcell"')
+    neighbour_text = _at(client, 'AT+QENG="neighbourcell"')
+    serving = parse_qeng(serving_text, True)
+    neighbours = parse_qeng(neighbour_text, False)
+    neighbours.sort(key=lambda row: row['rsrp'] if row['rsrp'] is not None else -9999,
+                    reverse=True)
+    return {
+        'cells': serving + neighbours,
+        'locks': {
+            'LTE': _query_lock(client, 'LTE'),
+            'NR': _query_lock(client, 'NR'),
+        },
+        'supported_rats': ['LTE', 'NR'],
+        'verified': False,
+    }
+
+
+def lock(client, rat, arfcn, pci):
+    rat, arfcn, pci = validate_lock(rat, arfcn, pci)
+    family = 'common/4g' if rat == 'LTE' else 'common/5g'
+    _at(client, f'AT+QNWLOCK="{family}",1,{arfcn},{pci}')
+    state = scan(client)
+    current = state['locks'].get(rat)
+    if not current or current['arfcn'] != arfcn or current['pci'] != pci:
+        raise CellAdvancedError('lock command was not applied')
+    state['verified'] = True
+    return state
+
+
+def unlock(client, rat):
+    rat, _arfcn, _pci = validate_lock(rat, 0, 0)
+    family = 'common/4g' if rat == 'LTE' else 'common/5g'
+    _at(client, f'AT+QNWLOCK="{family}",0')
+    state = scan(client)
+    if state['locks'].get(rat) is not None:
+        raise CellAdvancedError('unlock command was not applied')
+    state['verified'] = True
+    return state

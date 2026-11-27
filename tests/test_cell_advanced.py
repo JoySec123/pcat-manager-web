@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from unittest.mock import MagicMock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app'))
 
@@ -60,6 +61,88 @@ class CellAdvancedTests(unittest.TestCase):
             with self.assertRaises(cell.CellAdvancedError):
                 cell.validate_lock(*args)
         self.assertEqual(cell.validate_lock('nr', '627264', '886'), ('NR', 627264, 886))
+
+
+class CellCommandTests(unittest.TestCase):
+    def make_client(self, lock_4g=0, lock_5g=0):
+        client = MagicMock()
+        def at_command(command, timeout=8.0):
+            if command == 'AT+QENG="servingcell"':
+                return SERVING_LTE
+            if command == 'AT+QENG="neighbourcell"':
+                return LTE + '\r\n' + '+QENG: "neighbourcell intra","LTE",1235,322,-80,-12,5,0,0,0,0\r\nOK'
+            if command == 'AT+QNWLOCK="common/4g"':
+                if lock_4g == 'ERROR':
+                    return 'ERROR'
+                suffix = ',1234,321' if lock_4g else ''
+                return '+QNWLOCK: "common/4g",' + str(lock_4g) + suffix + '\r\nOK'
+            if command == 'AT+QNWLOCK="common/5g"':
+                if lock_5g == 'ERROR':
+                    return 'ERROR'
+                suffix = ',627264,886' if lock_5g else ''
+                return '+QNWLOCK: "common/5g",' + str(lock_5g) + suffix + '\r\nOK'
+            return 'OK'
+        client.at_command.side_effect = at_command
+        return client
+
+    def test_scan_uses_one_serial_channel_in_order(self):
+        client = self.make_client()
+        result = cell.scan(client)
+        self.assertEqual([call.args[0] for call in client.at_command.call_args_list], [
+            'AT+QENG="servingcell"',
+            'AT+QENG="neighbourcell"',
+            'AT+QNWLOCK="common/4g"',
+            'AT+QNWLOCK="common/5g"',
+        ])
+        self.assertTrue(result['cells'][0]['is_serving'])
+        self.assertTrue(result['cells'][1]['rsrp'] >= result['cells'][2]['rsrp'])
+        self.assertEqual(result['supported_rats'], ['LTE', 'NR'])
+        self.assertFalse(result['verified'])
+
+    def test_lock_requires_readback_match(self):
+        client = self.make_client(lock_4g=0)
+        with self.assertRaises(cell.CellAdvancedError):
+            cell.lock(client, 'LTE', 1234, 321)
+        self.assertEqual(client.at_command.call_args_list[0].args[0],
+                         'AT+QNWLOCK="common/4g",1,1234,321')
+
+    def test_lock_success_is_verified(self):
+        client = self.make_client(lock_4g=1)
+        result = cell.lock(client, 'LTE', 1234, 321)
+        self.assertTrue(result['verified'])
+        self.assertEqual(result['locks']['LTE']['arfcn'], 1234)
+        self.assertEqual(result['locks']['LTE']['pci'], 321)
+
+    def test_unlock_requires_readback_clear(self):
+        client = self.make_client(lock_5g=1)
+        with self.assertRaises(cell.CellAdvancedError):
+            cell.unlock(client, 'NR')
+        self.assertEqual(client.at_command.call_args_list[0].args[0],
+                         'AT+QNWLOCK="common/5g",0')
+
+    def test_unlock_success_is_verified(self):
+        client = self.make_client(lock_5g=0)
+        result = cell.unlock(client, 'NR')
+        self.assertTrue(result['verified'])
+        self.assertIsNone(result['locks']['NR'])
+
+    def test_timeout_is_not_an_empty_scan(self):
+        client = MagicMock()
+        client.at_command.return_value = None
+        with self.assertRaises(cell.CellAdvancedError):
+            cell.scan(client)
+
+    def test_unsupported_lock_query_returns_none(self):
+        client = self.make_client(lock_4g='ERROR', lock_5g='ERROR')
+        result = cell.scan(client)
+        self.assertIsNone(result['locks']['LTE'])
+        self.assertIsNone(result['locks']['NR'])
+
+    def test_invalid_lock_never_sends_at_command(self):
+        client = MagicMock()
+        with self.assertRaises(cell.CellAdvancedError):
+            cell.lock(client, 'LTE', -1, 1)
+        client.at_command.assert_not_called()
 
 
 if __name__ == '__main__':
