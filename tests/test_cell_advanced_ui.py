@@ -1,4 +1,6 @@
 import os
+import shutil
+import subprocess
 import sys
 import types
 import unittest
@@ -46,6 +48,13 @@ class CellAdvancedTemplateTests(unittest.TestCase):
         self.assertIn("return fetch(path, Object.assign({}, options, { headers }))", self.panel)
         self.assertNotIn("return fetch(path, Object.assign({}, options, { headers })", self.panel.replace(
             "return fetch(path, Object.assign({}, options, { headers }))", ""))
+
+    @unittest.skipUnless(shutil.which('node'), 'node is required for JavaScript syntax validation')
+    def test_javascript_syntax(self):
+        script = self.panel.split('<script>', 1)[1].split('</script>', 1)[0]
+        result = subprocess.run(['node', '--check'], input=script, text=True,
+                                capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_empty_lock_does_not_dereference_null(self):
         self.assertIn('<template x-if="locks[rat]">', self.panel)
