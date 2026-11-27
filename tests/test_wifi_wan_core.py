@@ -1162,6 +1162,51 @@ class ProbeConnectivityTest(WifiWanHarness):
         self.subproc.run_handler = handler
         self.assertEqual(wifi_wan._probe_connectivity("wlan0"), "online")
 
+    def test_passwall_bypass_gid_is_tried_when_openclash_gid_fails(self):
+        attempts = []
+        def probe(dev, doh_url=None, bypass_gid=None, record=None):
+            attempts.append(bypass_gid)
+            return 'online' if bypass_gid == 9911 else 'offline'
+        self._patch(wifi_wan, '_probe_once', probe)
+        self._patch(wifi_wan, '_fakeip_poisoned', lambda: True)
+        self.assertEqual(wifi_wan._probe_connectivity('eth0'), 'online')
+        self.assertIn(9911, attempts)
+        self.assertLess(attempts.index(65534), attempts.index(9911))
+
+    def test_passwall2_bypass_gid_is_tried_after_passwall_gid(self):
+        attempts = []
+        def probe(dev, doh_url=None, bypass_gid=None, record=None):
+            attempts.append(bypass_gid)
+            return 'online' if bypass_gid == 9912 else 'offline'
+        self._patch(wifi_wan, '_probe_once', probe)
+        self._patch(wifi_wan, '_fakeip_poisoned', lambda: True)
+        self.assertEqual(wifi_wan._probe_connectivity('eth0'), 'online')
+        self.assertEqual(attempts, [65534, 9911, 9912])
+
+    def test_icmp_fallback_covers_proxies_without_gid_bypass_rules(self):
+        attempts = []
+        def probe(dev, doh_url=None, bypass_gid=None, record=None):
+            attempts.append(bypass_gid)
+            return 'offline'
+        self._patch(wifi_wan, '_probe_once', probe)
+        self._patch(wifi_wan, '_fakeip_poisoned', lambda: True)
+        self._patch(wifi_wan, '_icmp_probe', lambda dev: True)
+        self.assertEqual(wifi_wan._probe_connectivity('eth0'), 'online')
+        self.assertEqual(attempts, [65534, 9911, 9912])
+
+    def test_icmp_fallback_does_not_hide_a_captive_portal(self):
+        self._patch(wifi_wan, '_probe_once', lambda *args, **kwargs: 'portal')
+        self._patch(wifi_wan, '_fakeip_poisoned', lambda: True)
+        self._patch(wifi_wan, '_icmp_probe', lambda dev: True)
+        self.assertEqual(wifi_wan._probe_connectivity('eth0'), 'portal')
+
+    def test_icmp_probe_binds_to_the_physical_interface(self):
+        self.subproc.run_handler = lambda cmd: FakeProc(returncode=0)
+        self.assertTrue(wifi_wan._icmp_probe('eth0'))
+        argv = self.subproc.calls[0][0]
+        self.assertEqual(argv[argv.index('-I') + 1], 'eth0')
+        self.assertEqual(argv[0], 'ping')
+
     def test_persistent_portal_is_reported(self):
         self.curl_script({"https://": "", "http://": "\n302"})
         self.assertEqual(wifi_wan._probe_connectivity("wlan0"), "portal")
@@ -1718,6 +1763,7 @@ class ReconcileTest(WifiWanHarness):
         wifi_wan._roam_scan["next_ok"] = self.ftime.now + 60
         wifi_wan._ensure_network_ifaces()
         self.curl_script({})  # every curl fails
+        self._patch(wifi_wan, '_icmp_probe', lambda dev: False)
         # First failed round from the fresh-join 'unknown' is held (it races
         # DHCP settling); the sustained failure demotes on the next tick.
         self.assertEqual(wifi_wan.reconcile(), "probe_unconfirmed")

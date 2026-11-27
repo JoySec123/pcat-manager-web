@@ -935,13 +935,13 @@ def eap_supported():
 # and the upstream is reported offline — and demoted — while the user's
 # traffic, which does flow through the proxy, works fine. Two facts, verified
 # on hardware against OpenClash's live nft ruleset, give a clean escape:
-#   * the proxy's own loop-avoidance rule (`meta skgid 65534 return`) exempts
-#     sockets owned by gid 65534 ("nobody") from the redirect, and
+#   * proxy loop-avoidance rules exempt sockets owned by gid 65534 (OpenClash),
+#     9911 (PassWall) or 9912 (PassWall2) from the redirect, and
 #   * curl can resolve via DoH at a FIXED-IP resolver (--doh-url), which
 #     sidesteps the poisoned resolver without needing a working UDP :53
 #     (that is also hijacked). The DoH transfer inherits --interface and the
 #     gid, so the whole probe still tests the one netdev it was asked about.
-_PROXY_BYPASS_GID = 65534
+_PROXY_BYPASS_GIDS = (65534, 9911, 9912)
 _DOH_URLS = ("https://223.5.5.5/dns-query", "https://1.1.1.1/dns-query")
 # Default fake-ip pool of clash/mihomo (198.18.0.1/16) sits in this /15.
 _FAKEIP_NET = ipaddress.ip_network("198.18.0.0/15")
@@ -1094,6 +1094,22 @@ def _probe_once(l3dev, doh_url=None, bypass_gid=None, record=None):
     return "portal"
 
 
+_ICMP_PROBE_TARGETS = ("223.5.5.5", "1.1.1.1")
+
+
+def _icmp_probe(l3dev):
+    for target in _ICMP_PROBE_TARGETS:
+        try:
+            result = subprocess.run(
+                ["ping", "-c", "1", "-W", "2", "-I", l3dev, target],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+            if result.returncode == 0:
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def _probe_connectivity(l3dev, record=None):
     """Probe the upstream for real internet, retrying transient failures so a
     single dropped packet doesn't flip the verdict. Returns 'online' (verified),
@@ -1103,13 +1119,14 @@ def _probe_connectivity(l3dev, record=None):
     'online': any attempt that confirms internet wins immediately.
 
     When a transparent proxy is hijacking router-self traffic the plain bound
-    probe is structurally dead (see _PROXY_BYPASS_GID block comment), so:
+    probe is structurally dead (see _PROXY_BYPASS_GIDS block comment), so:
     fake-ip poisoning detected => go straight to the hardened form (the plain
     one would just burn its full timeout every round); otherwise probe plainly
     and use one hardened round as arbitration before calling the link bad, so
     a proxy in a non-fake-ip mode can't fail a healthy uplink either. The
     hardened round rotates DoH resolvers so one blocked resolver can't wedge
-    the verdict.
+    the verdict. If every proxy bypass fails, ICMP over the physical interface
+    provides a proxy-independent last resort without hiding an HTTP portal.
 
     `record` is passed through to _note_portal_url: a caller probing some other
     slot's netdev hands in its own {'url': ''} so the login page it finds is
@@ -1130,16 +1147,18 @@ def _probe_connectivity(l3dev, record=None):
         # the worst-case probe time of a genuinely dead uplink, and sustained-
         # failure confirmation is already the flap threshold's job.
         hardened_rounds = 1
-    for attempt in range(hardened_rounds):
+    for attempt in range(max(hardened_rounds, len(_PROXY_BYPASS_GIDS))):
         hardened = _probe_once(l3dev,
                                doh_url=_DOH_URLS[attempt % len(_DOH_URLS)],
-                               bypass_gid=_PROXY_BYPASS_GID,
+                               bypass_gid=_PROXY_BYPASS_GIDS[attempt % len(_PROXY_BYPASS_GIDS)],
                                record=record)
         if hardened == "online":
             return "online"
         if result == "offline":
             # 'portal' from either form beats a bare timeout for diagnostics.
             result = hardened
+    if result == "offline" and _icmp_probe(l3dev):
+        return "online"
     return result
 
 
