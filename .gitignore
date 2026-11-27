@@ -75,3 +75,6 @@ venv313
 
 # Claude Code local state
 .claude/
+
+# Local feature worktrees
+.worktrees/
