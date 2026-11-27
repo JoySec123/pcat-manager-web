@@ -6312,7 +6312,7 @@ def cell_advanced_status_api():
 @api_auth_required
 def cell_advanced_scan_api():
     try:
-        result = cell_advanced.scan(pc_app.modem_client)
+        result = cell_advanced.scan(pc_app.modem_client, active=True)
         return jsonify(dict(result, status='ok'))
     except cell_advanced.CellAdvancedError as exc:
         return jsonify({'status': 'error', 'message': str(exc)}), exc.status

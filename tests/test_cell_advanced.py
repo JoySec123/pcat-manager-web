@@ -11,6 +11,9 @@ import cell_advanced as cell
 NR = '+QENG: "servingcell","NOCONN","NR5G-SA","TDD",460,00,600C3D001,886,180646,627264,78,12,-95,-11,7,1,25\r\nOK'
 LTE = '+QENG: "neighbourcell intra","LTE",1234,321,-91,-12,5,0,0,0,0\r\nOK'
 SERVING_LTE = '+QENG: "servingcell","NOCONN","LTE","FDD",460,00,ABC,321,1,1234,3,5,-90,-10,8,0,0\r\nOK'
+QSCAN = ('+QSCAN: "LTE",460,00,1234,321,-90,-10,8,0\r\n'
+         '+QSCAN: "LTE",460,00,1235,322,-85,-11,9,0\r\n'
+         '+QSCAN: "NR5G",460,00,504990,299,-86,-10,17,0,14D81302B,4FDF00,52\r\nOK')
 
 
 class CellAdvancedTests(unittest.TestCase):
@@ -34,6 +37,14 @@ class CellAdvancedTests(unittest.TestCase):
         self.assertEqual((rows[0]['rsrp'], rows[0]['rsrq'], rows[0]['sinr']),
                          (-91, -12, 5))
         self.assertFalse(rows[0]['is_serving'])
+
+    def test_parse_qscan_cells(self):
+        rows = cell.parse_qscan(QSCAN)
+        self.assertEqual((rows[1]['rat'], rows[1]['arfcn'], rows[1]['pci']),
+                         ('LTE', 1235, 322))
+        self.assertEqual((rows[2]['band'], rows[2]['rsrp'], rows[2]['sinr']),
+                         ('N41', -86, 17))
+        self.assertFalse(rows[2]['is_serving'])
 
     def test_missing_signal_fields_are_none(self):
         text = '+QENG: "neighbourcell intra","LTE",1234,321\r\nOK'
@@ -98,6 +109,20 @@ class CellCommandTests(unittest.TestCase):
         self.assertTrue(result['cells'][1]['rsrp'] >= result['cells'][2]['rsrp'])
         self.assertEqual(result['supported_rats'], ['LTE', 'NR'])
         self.assertFalse(result['verified'])
+
+    def test_active_scan_merges_qscan_and_dedupes_serving(self):
+        client = self.make_client()
+        original = client.at_command.side_effect
+        def at_command(command, timeout=8.0):
+            if command == 'AT+QSCAN=3,1':
+                self.assertEqual(timeout, 90.0)
+                return QSCAN
+            return original(command, timeout)
+        client.at_command.side_effect = at_command
+        result = cell.scan(client, active=True)
+        self.assertEqual(client.at_command.call_args_list[-1].args[0], 'AT+QSCAN=3,1')
+        identities = {(row['rat'], row['arfcn'], row['pci']) for row in result['cells']}
+        self.assertEqual(identities, {('LTE', 1234, 321), ('LTE', 1235, 322), ('NR', 504990, 299)})
 
     def test_lock_requires_readback_match(self):
         client = self.make_client(lock_4g=0)

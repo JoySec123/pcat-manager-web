@@ -111,6 +111,38 @@ def parse_qeng(text, is_serving, allow_empty=False):
     return rows
 
 
+def parse_qscan(text):
+    if not text or 'ERROR' in text.upper():
+        raise CellAdvancedError('modem returned an error or empty response')
+    rows = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line.startswith('+QSCAN:'):
+            continue
+        try:
+            parts = next(csv.reader([line], skipinitialspace=True))
+        except (csv.Error, StopIteration):
+            continue
+        rat = _rat(parts[0].split(':', 1)[-1].strip().strip('"'))
+        arfcn = _number(_field(parts, 3))
+        pci = _number(_field(parts, 4))
+        if rat is None or arfcn is None or pci is None:
+            continue
+        rows.append({
+            'rat': rat,
+            'band': _band(rat, arfcn),
+            'arfcn': arfcn,
+            'pci': pci,
+            'rsrp': _number(_field(parts, 5)),
+            'rsrq': _number(_field(parts, 6)),
+            'sinr': _number(_field(parts, 7)),
+            'is_serving': False,
+        })
+    if not rows:
+        raise CellAdvancedError('no valid cell records in modem response')
+    return rows
+
+
 def validate_lock(rat, arfcn, pci):
     rat = str(rat).strip().upper()
     if rat not in ('LTE', 'NR') or isinstance(arfcn, bool) or isinstance(pci, bool):
@@ -169,7 +201,7 @@ def _query_lock(client, rat):
 
 
 @_serial_transaction
-def scan(client):
+def scan(client, active=False):
     serving_text = _at(client, 'AT+QENG="servingcell"')
     neighbour_text = _at(client, 'AT+QENG="neighbourcell"')
     serving = parse_qeng(serving_text, True)
@@ -184,6 +216,16 @@ def scan(client):
         except CellAdvancedError as error:
             locks[rat] = None
             lock_errors[rat] = str(error)
+    if active:
+        identities = {(row['rat'], row['arfcn'], row['pci'])
+                      for row in serving + neighbours}
+        for row in parse_qscan(_at(client, 'AT+QSCAN=3,1', timeout=90.0)):
+            identity = (row['rat'], row['arfcn'], row['pci'])
+            if identity not in identities:
+                neighbours.append(row)
+                identities.add(identity)
+        neighbours.sort(key=lambda row: row['rsrp'] if row['rsrp'] is not None else -9999,
+                        reverse=True)
     return {
         'cells': serving + neighbours,
         'locks': locks,

@@ -57,7 +57,7 @@ class CellAdvancedApiTests(unittest.TestCase):
             response = self.client.post('/api/v1/cell/advanced/scan.json', headers=HEADERS)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()['status'], 'ok')
-        scan.assert_called_once_with(web.pc_app.modem_client)
+        scan.assert_called_once_with(web.pc_app.modem_client, active=True)
 
     def test_lock_passes_validated_fields_to_the_command_layer(self):
         with patch.object(cell_advanced, 'lock', return_value=PAYLOAD) as lock:
