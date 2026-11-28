@@ -207,6 +207,13 @@ def _parse_lock(text, rat):
         state = _number(_field(parts, 1))
         if state == 0:
             return None
+        if rat == 'NR' and state not in (0, 1):
+            pci = _number(_field(parts, 1))
+            arfcn = _number(_field(parts, 2))
+            scs = _number(_field(parts, 3))
+            band = _number(_field(parts, 4))
+            if arfcn is not None and pci is not None:
+                return {'rat': rat, 'arfcn': arfcn, 'pci': pci, 'scs': scs, 'band': band}
         if state == 1:
             arfcn = _number(_field(parts, 2))
             pci = _number(_field(parts, 3))

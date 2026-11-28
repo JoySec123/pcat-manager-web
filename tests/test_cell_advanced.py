@@ -66,6 +66,11 @@ class CellAdvancedTests(unittest.TestCase):
         with self.assertRaises(cell.CellAdvancedError):
             cell.parse_qeng('+QENG: "servingcell","NOCONN","GSM",1,2\r\nOK', True)
 
+    def test_parse_nr_lock_without_state_field(self):
+        state = cell._parse_lock('+QNWLOCK: "common/5g",299,504990,30,41\r\nOK', 'NR')
+        self.assertEqual(state, {'rat': 'NR', 'arfcn': 504990, 'pci': 299,
+                                 'scs': 30, 'band': 41})
+
     def test_validation_precedes_any_command(self):
         for args in [('GSM', 1, 1), ('LTE', True, 1), ('LTE', -1, 1),
                      ('LTE', 65536, 1), ('NR', 3279166, 1), ('LTE', 1, 1008)]:
