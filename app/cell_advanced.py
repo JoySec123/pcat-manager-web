@@ -67,6 +67,13 @@ def _band(rat, arfcn, supplied=None):
     return None
 
 
+def _nr_scs_khz(value):
+    try:
+        return {0: 15, 1: 30, 2: 60, 3: 120, 4: 240}.get(int(value), 30)
+    except (TypeError, ValueError):
+        return 30
+
+
 def parse_qeng(text, is_serving, allow_empty=False):
     if not text or 'ERROR' in text.upper():
         raise CellAdvancedError('modem returned an error or empty response')
@@ -259,7 +266,7 @@ def lock(client, rat, arfcn, pci):
         band = target.get('band') if target else _band(rat, arfcn)
         if not band:
             raise CellAdvancedError('NR band is required for cell lock', 400)
-        scs = target.get('scs') if target and target.get('scs') is not None else 1
+        scs = _nr_scs_khz(target.get('scs')) if target else 30
         _at(client, f'AT+QNWLOCK="{family}",{pci},{arfcn},{scs},{band[1:]}')
     else:
         _at(client, f'AT+QNWLOCK="{family}",1,{arfcn},{pci}')

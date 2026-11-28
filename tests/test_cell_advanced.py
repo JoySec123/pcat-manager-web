@@ -159,7 +159,7 @@ class CellCommandTests(unittest.TestCase):
         client.at_command.side_effect = at_command
         result = cell.lock(client, 'NR', 627264, 886)
         self.assertTrue(result['verified'])
-        self.assertIn('AT+QNWLOCK="common/5g",886,627264,1,78',
+        self.assertIn('AT+QNWLOCK="common/5g",886,627264,30,78',
                       [call.args[0] for call in client.at_command.call_args_list])
 
     def test_unlock_requires_readback_clear(self):
