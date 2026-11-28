@@ -139,8 +139,8 @@ class CellCommandTests(unittest.TestCase):
         client = self.make_client(lock_4g=0)
         with self.assertRaises(cell.CellAdvancedError):
             cell.lock(client, 'LTE', 1234, 321)
-        self.assertEqual(client.at_command.call_args_list[0].args[0],
-                         'AT+QNWLOCK="common/4g",1,1234,321')
+        self.assertIn('AT+QNWLOCK="common/4g",1,1234,321',
+                      [call.args[0] for call in client.at_command.call_args_list])
 
     def test_lock_success_is_verified(self):
         client = self.make_client(lock_4g=1)
@@ -162,12 +162,32 @@ class CellCommandTests(unittest.TestCase):
         self.assertIn('AT+QNWLOCK="common/5g",886,627264,30,78',
                       [call.args[0] for call in client.at_command.call_args_list])
 
+    def test_lock_readback_does_not_require_servingcell_after_command(self):
+        client = self.make_client(lock_5g=1)
+        original = client.at_command.side_effect
+        commands = []
+        def at_command(command, timeout=8.0):
+            commands.append(command)
+            if command == 'AT+QENG="servingcell"':
+                if any('common/5g",299,504990,30,41' in cmd for cmd in commands):
+                    return '+QENG: "servingcell","SEARCH"\r\nOK'
+                return NR
+            if command == 'AT+QNWLOCK="common/5g"':
+                return '+QNWLOCK: "common/5g",1,504990,299\r\nOK'
+            return original(command, timeout)
+        client.at_command.side_effect = at_command
+        result = cell.lock(client, 'NR', 504990, 299)
+        self.assertTrue(result['verified'])
+        set_command = 'AT+QNWLOCK="common/5g",299,504990,30,41'
+        set_index = commands.index(set_command)
+        self.assertNotIn('AT+QENG="servingcell"', commands[set_index + 1:])
+
     def test_unlock_requires_readback_clear(self):
         client = self.make_client(lock_5g=1)
         with self.assertRaises(cell.CellAdvancedError):
             cell.unlock(client, 'NR')
-        self.assertEqual(client.at_command.call_args_list[0].args[0],
-                         'AT+QNWLOCK="common/5g",0')
+        self.assertIn('AT+QNWLOCK="common/5g",0',
+                      [call.args[0] for call in client.at_command.call_args_list])
 
     def test_unlock_success_is_verified(self):
         client = self.make_client(lock_5g=0)

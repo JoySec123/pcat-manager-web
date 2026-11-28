@@ -1,5 +1,6 @@
 import csv
 import threading
+import time
 from functools import wraps
 
 
@@ -220,6 +221,27 @@ def _query_lock(client, rat):
     return _parse_lock(response, rat)
 
 
+def _wait_lock_state(client, rat, expected):
+    deadline = time.monotonic() + 2.0
+    last_error = None
+    while True:
+        try:
+            current = _query_lock(client, rat)
+            if expected is None and current is None:
+                return None
+            if expected is not None and current and \
+                    current['arfcn'] == expected['arfcn'] and current['pci'] == expected['pci']:
+                return current
+        except CellAdvancedError as error:
+            last_error = error
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.2)
+    if last_error:
+        raise CellAdvancedError('lock command was not applied: ' + str(last_error))
+    raise CellAdvancedError('lock command was not applied')
+
+
 @_serial_transaction
 def scan(client, active=False):
     serving_text = _at(client, 'AT+QENG="servingcell"')
@@ -259,9 +281,9 @@ def scan(client, active=False):
 def lock(client, rat, arfcn, pci):
     rat, arfcn, pci = validate_lock(rat, arfcn, pci)
     family = 'common/4g' if rat == 'LTE' else 'common/5g'
+    state = scan(client)
     if rat == 'NR':
-        current_cells = scan(client)['cells']
-        target = next((row for row in current_cells
+        target = next((row for row in state['cells']
                        if row['rat'] == 'NR' and row['arfcn'] == arfcn and row['pci'] == pci), None)
         band = target.get('band') if target else _band(rat, arfcn)
         if not band:
@@ -270,12 +292,9 @@ def lock(client, rat, arfcn, pci):
         _at(client, f'AT+QNWLOCK="{family}",{pci},{arfcn},{scs},{band[1:]}')
     else:
         _at(client, f'AT+QNWLOCK="{family}",1,{arfcn},{pci}')
-    state = scan(client)
-    if state['lock_errors'].get(rat):
-        raise CellAdvancedError('lock command was not applied: ' + state['lock_errors'][rat])
-    current = state['locks'].get(rat)
-    if not current or current['arfcn'] != arfcn or current['pci'] != pci:
-        raise CellAdvancedError('lock command was not applied')
+    current = _wait_lock_state(client, rat, {'arfcn': arfcn, 'pci': pci})
+    state['locks'][rat] = current
+    state['lock_errors'].pop(rat, None)
     state['verified'] = True
     return state
 
@@ -284,11 +303,10 @@ def lock(client, rat, arfcn, pci):
 def unlock(client, rat):
     rat, _arfcn, _pci = validate_lock(rat, 0, 0)
     family = 'common/4g' if rat == 'LTE' else 'common/5g'
-    _at(client, f'AT+QNWLOCK="{family}",0')
     state = scan(client)
-    if state['lock_errors'].get(rat):
-        raise CellAdvancedError('unlock command was not applied: ' + state['lock_errors'][rat])
-    if state['locks'].get(rat) is not None:
-        raise CellAdvancedError('unlock command was not applied')
+    _at(client, f'AT+QNWLOCK="{family}",0')
+    _wait_lock_state(client, rat, None)
+    state['locks'][rat] = None
+    state['lock_errors'].pop(rat, None)
     state['verified'] = True
     return state
