@@ -194,6 +194,25 @@ class CellCommandTests(unittest.TestCase):
         self.assertIn('AT+QNWLOCK="common/5g",0',
                       [call.args[0] for call in client.at_command.call_args_list])
 
+    def test_unlock_succeeds_while_servingcell_is_searching(self):
+        client = self.make_client(lock_5g=1)
+        original = client.at_command.side_effect
+        locked = True
+        def at_command(command, timeout=8.0):
+            nonlocal locked
+            if command == 'AT+QENG="servingcell"':
+                return '+QENG: "servingcell","SEARCH"\r\nOK'
+            if command == 'AT+QNWLOCK="common/5g",0':
+                locked = False
+                return 'OK'
+            if command == 'AT+QNWLOCK="common/5g"':
+                return '+QNWLOCK: "common/5g",1,627264,886\r\nOK' if locked else '+QNWLOCK: "common/5g",0\r\nOK'
+            return original(command, timeout)
+        client.at_command.side_effect = at_command
+        result = cell.unlock(client, 'NR')
+        self.assertTrue(result['verified'])
+        self.assertIsNone(result['locks']['NR'])
+
     def test_unlock_success_is_verified(self):
         client = self.make_client(lock_5g=0)
         result = cell.unlock(client, 'NR')

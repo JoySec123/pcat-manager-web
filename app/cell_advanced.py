@@ -310,7 +310,16 @@ def lock(client, rat, arfcn, pci):
 def unlock(client, rat):
     rat, _arfcn, _pci = validate_lock(rat, 0, 0)
     family = 'common/4g' if rat == 'LTE' else 'common/5g'
-    state = scan(client)
+    try:
+        state = scan(client)
+    except CellAdvancedError:
+        state = {
+            'cells': [],
+            'locks': {'LTE': None, 'NR': None},
+            'lock_errors': {},
+            'supported_rats': ['LTE', 'NR'],
+            'verified': False,
+        }
     _at(client, f'AT+QNWLOCK="{family}",0')
     _wait_lock_state(client, rat, None)
     state['locks'][rat] = None
