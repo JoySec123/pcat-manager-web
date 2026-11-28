@@ -21,7 +21,7 @@ class CellAdvancedTests(unittest.TestCase):
         rows = cell.parse_qeng(NR, True)
         self.assertEqual(rows[0], {
             'rat': 'NR', 'band': 'N78', 'arfcn': 627264, 'pci': 886,
-            'rsrp': -95, 'rsrq': -11, 'sinr': 7, 'is_serving': True})
+            'rsrp': -95, 'rsrq': -11, 'sinr': 7, 'scs': 1, 'is_serving': True})
 
     def test_serving_lte_uses_earfcn_band_mapping(self):
         rows = cell.parse_qeng(SERVING_LTE, True)
@@ -42,8 +42,8 @@ class CellAdvancedTests(unittest.TestCase):
         rows = cell.parse_qscan(QSCAN)
         self.assertEqual((rows[1]['rat'], rows[1]['arfcn'], rows[1]['pci']),
                          ('LTE', 1235, 322))
-        self.assertEqual((rows[2]['band'], rows[2]['rsrp'], rows[2]['sinr']),
-                         ('N41', -86, 17))
+        self.assertEqual((rows[2]['band'], rows[2]['rsrp'], rows[2]['sinr'], rows[2]['scs']),
+                         ('N41', -86, 17, 0))
         self.assertFalse(rows[2]['is_serving'])
 
     def test_missing_signal_fields_are_none(self):
@@ -148,6 +148,19 @@ class CellCommandTests(unittest.TestCase):
         self.assertTrue(result['verified'])
         self.assertEqual(result['locks']['LTE']['arfcn'], 1234)
         self.assertEqual(result['locks']['LTE']['pci'], 321)
+
+    def test_nr_lock_uses_pci_arfcn_scs_and_band(self):
+        client = self.make_client(lock_5g=1)
+        original = client.at_command.side_effect
+        def at_command(command, timeout=8.0):
+            if command == 'AT+QENG="servingcell"':
+                return NR
+            return original(command, timeout)
+        client.at_command.side_effect = at_command
+        result = cell.lock(client, 'NR', 627264, 886)
+        self.assertTrue(result['verified'])
+        self.assertIn('AT+QNWLOCK="common/5g",886,627264,1,78',
+                      [call.args[0] for call in client.at_command.call_args_list])
 
     def test_unlock_requires_readback_clear(self):
         client = self.make_client(lock_5g=1)

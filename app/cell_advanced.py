@@ -105,6 +105,7 @@ def parse_qeng(text, is_serving, allow_empty=False):
             'rsrp': rsrp,
             'rsrq': rsrq,
             'sinr': sinr,
+            'scs': _number(_field(parts, 15)) if rat == 'NR' else None,
             'is_serving': bool(is_serving),
         })
     if not rows and not allow_empty:
@@ -137,6 +138,7 @@ def parse_qscan(text):
             'rsrp': _number(_field(parts, 5)),
             'rsrq': _number(_field(parts, 6)),
             'sinr': _number(_field(parts, 7)),
+            'scs': _number(_field(parts, 8)) if rat == 'NR' else None,
             'is_serving': False,
         })
     if not rows:
@@ -250,7 +252,17 @@ def scan(client, active=False):
 def lock(client, rat, arfcn, pci):
     rat, arfcn, pci = validate_lock(rat, arfcn, pci)
     family = 'common/4g' if rat == 'LTE' else 'common/5g'
-    _at(client, f'AT+QNWLOCK="{family}",1,{arfcn},{pci}')
+    if rat == 'NR':
+        current_cells = scan(client)['cells']
+        target = next((row for row in current_cells
+                       if row['rat'] == 'NR' and row['arfcn'] == arfcn and row['pci'] == pci), None)
+        band = target.get('band') if target else _band(rat, arfcn)
+        if not band:
+            raise CellAdvancedError('NR band is required for cell lock', 400)
+        scs = target.get('scs') if target and target.get('scs') is not None else 1
+        _at(client, f'AT+QNWLOCK="{family}",{pci},{arfcn},{scs},{band[1:]}')
+    else:
+        _at(client, f'AT+QNWLOCK="{family}",1,{arfcn},{pci}')
     state = scan(client)
     if state['lock_errors'].get(rat):
         raise CellAdvancedError('lock command was not applied: ' + state['lock_errors'][rat])
