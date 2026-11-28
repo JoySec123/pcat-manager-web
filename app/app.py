@@ -2474,7 +2474,7 @@ class App (threading.Thread):
         socket_client.charge_threshold_get()
         socket_client.pmu_io_get()
 
-      if self.tick_count % 60 == 0:
+      if self.tick_count % modem_client.routine_query_interval() == 0:
         modem_client.start_query("")
 
       # Battery *health* (learned capacity, cycle count, internal resistance) is

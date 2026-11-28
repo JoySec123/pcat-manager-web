@@ -266,6 +266,12 @@ class PcModemClient (threading.Thread):
     def _ui_demand_active(self):
         return (time.time() - self.last_ui_activity) < self.UI_DEMAND_WINDOW
 
+    def routine_query_interval(self):
+        charging = getattr(self.socket_client, 'on_charging', 1)
+        if not charging and not self._ui_demand_active():
+            return 300
+        return 60
+
     def start_query(self, refresh_type):
         global global_query_counter, global_routine_query_counter
         global_query_counter += 1

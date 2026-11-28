@@ -3,6 +3,7 @@
 
 import os
 import sys
+import time
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -13,7 +14,7 @@ with patch.dict('sys.modules', {
     'pcat_util.pcat_logger': MagicMock(),
     'pcat_util.hardware_util': MagicMock(),
 }):
-    from pc_modem_client import _normalize_response_echo, _infer_sim_state_from_mmcli
+    from pc_modem_client import PcModemClient, _normalize_response_echo, _infer_sim_state_from_mmcli
 
 
 class ModemResponseEchoTests(unittest.TestCase):
@@ -32,6 +33,32 @@ class ModemResponseEchoTests(unittest.TestCase):
         self.assertEqual(
             _normalize_response_echo(response, 'ATI'),
             b'ATI\r\r\nQuectel\r\nRM520N-GL\r\nRevision: RM520NGLAAR03A03M4G\r\nOK\r\n')
+
+
+class RoutineQueryIntervalTests(unittest.TestCase):
+    def make_client(self):
+        client = PcModemClient.__new__(PcModemClient)
+        client.UI_DEMAND_WINDOW = 180
+        client.last_ui_activity = 0.0
+        client.socket_client = type('Socket', (), {'on_charging': 0})()
+        return client
+
+    def test_battery_idle_uses_five_minutes(self):
+        client = self.make_client()
+        self.assertEqual(client.routine_query_interval(), 300)
+
+    def test_charging_or_ui_active_uses_one_minute(self):
+        client = self.make_client()
+        client.socket_client.on_charging = 1
+        self.assertEqual(client.routine_query_interval(), 60)
+        client.socket_client.on_charging = 0
+        client.last_ui_activity = time.time()
+        self.assertEqual(client.routine_query_interval(), 60)
+
+    def test_unknown_charging_keeps_legacy_interval(self):
+        client = self.make_client()
+        client.socket_client = object()
+        self.assertEqual(client.routine_query_interval(), 60)
 
 
 class ModemManagerSimStateTests(unittest.TestCase):
