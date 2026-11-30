@@ -379,6 +379,8 @@ def get_battery_charge_discharge_remain_time(): #only work for photonicat2
 
         if is_charging and isinstance(remaining_time_hours, (int, float)) and remaining_time_hours > 0 and remaining_time_hours < 1/6:
             remaining_time = "< 0:10"
+        if status == "Full" or soc >= 100:
+            remaining_time = "full"
 
         return {
             "remaining_time_hours": remaining_time_hours,

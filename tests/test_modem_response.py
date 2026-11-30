@@ -14,6 +14,7 @@ with patch.dict('sys.modules', {
     'pcat_util.pcat_logger': MagicMock(),
     'pcat_util.hardware_util': MagicMock(),
 }):
+    import pc_modem_client
     from pc_modem_client import PcModemClient, _normalize_response_echo, _infer_sim_state_from_mmcli
 
 
@@ -59,6 +60,26 @@ class RoutineQueryIntervalTests(unittest.TestCase):
         client = self.make_client()
         client.socket_client = object()
         self.assertEqual(client.routine_query_interval(), 60)
+
+
+class StartupQueryTests(unittest.TestCase):
+    def test_startup_all_queues_routine_modem_queries(self):
+        client = PcModemClient.__new__(PcModemClient)
+        client.basic = {
+            'sim_number': 'saved',
+            'model': 'RM520N-GL',
+            'imei_num': 'saved',
+        }
+        client.last_ui_activity = 0.0
+        client.UI_DEMAND_WINDOW = 180
+        client._pref_refresh_pending = False
+        client.cmd_queue_append = MagicMock()
+        with patch.object(pc_modem_client.app, 'is_wwan_powered', return_value=True), \
+                patch.object(pc_modem_client, 'global_routine_query_counter', 2):
+            client.start_query('all')
+        queued = [call.args[0] for call in client.cmd_queue_append.call_args_list]
+        self.assertIn('AT+CSQ', queued)
+        self.assertIn('AT+QNWINFO', queued)
 
 
 class ModemManagerSimStateTests(unittest.TestCase):

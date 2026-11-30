@@ -279,19 +279,8 @@ class PcModemClient (threading.Thread):
         if not app.is_wwan_powered():
             return
         
-        if refresh_type == "all":
+        if refresh_type == "modem_basic":
             return
-            self.cmd_queue_append("AT+CMGF=1")
-            self.cmd_queue_append("AT+CSCS=\"GSM\"")
-            self.cmd_queue_append("ATI")
-            self.cmd_queue_append("AT+CGSN") #IMEI
-
-        elif refresh_type == "modem_basic":
-            return
-            self.cmd_queue_append("AT+CMGF=1")
-            self.cmd_queue_append("AT+CSCS=\"GSM\"")
-            self.cmd_queue_append("ATI")
-            self.cmd_queue_append("AT+CGSN")
         else:
             global_routine_query_counter += 1
             pcat_logger.logger.debug("Routine Query sequence: %s", global_routine_query_counter)

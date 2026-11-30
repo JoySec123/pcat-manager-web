@@ -1873,9 +1873,9 @@ def _overlay_live_link_fields(dashboard):
             data["wan_ipv6"] = ""
             data["local_wan_ip"] = ""
         else:
-            data["wan_ip"] = pc_app.main_app.wan_ip
+            data["wan_ip"] = pc_app.main_app.wan_ip or public_ip_address()
             data["wan_ipv6"] = pc_app.main_app.wan_ipv6
-            data["local_wan_ip"] = pc_app.main_app.local_wan_ip
+            data["local_wan_ip"] = pc_app.main_app.local_wan_ip or pc_app.get_local_wan_ip()
         # Connection class from the daemon (wired/mobile/none); cheap memory read.
         data["connection"] = pc_app.socket_client.network_route_mode
         data["network_route_mode"] = pc_app.socket_client.network_route_mode
@@ -1897,6 +1897,17 @@ def modem_hw_present():
 _public_location_cache = {"timestamp": 0.0, "value": ""}
 
 
+def _board_temperature_celsius():
+    value = pc_app.socket_client.board_temperature
+    if value is not None:
+        return value
+    try:
+        with open("/sys/class/thermal/thermal_zone0/temp", "r") as f:
+            return round(int(f.read().strip()) / 1000, 1)
+    except (OSError, ValueError):
+        return None
+
+
 def public_ip_location():
     global _public_location_cache
     now = time.time()
@@ -1914,13 +1925,22 @@ def public_ip_location():
                 if value and value not in parts:
                     parts.append(value)
             if parts:
-                _public_location_cache = {"timestamp": now, "value": ", ".join(parts)}
+                _public_location_cache = {
+                    "timestamp": now,
+                    "value": ", ".join(parts),
+                    "ip": str(data.get("ip") or "").strip(),
+                }
                 break
         except Exception:
             continue
     else:
         _public_location_cache["timestamp"] = now
     return _public_location_cache["value"]
+
+
+def public_ip_address():
+    public_ip_location()
+    return _public_location_cache.get("ip", "")
 
 
 def get_dashboard_data():
@@ -1999,9 +2019,9 @@ def get_dashboard_data():
             "openwrt_version": pc_app.main_app.board_info.get("openwrt_version", ""),
             "machine_sn": pc_app.get_machine_sn(),
             "machine_sn_verified": pc_app.get_machine_sn_verified()[1],
-            "wan_ip": pc_app.main_app.wan_ip,
+            "wan_ip": pc_app.main_app.wan_ip or public_ip_address(),
             "wan_ipv6": pc_app.main_app.wan_ipv6,
-            "local_wan_ip": pc_app.main_app.local_wan_ip,
+            "local_wan_ip": pc_app.main_app.local_wan_ip or pc_app.get_local_wan_ip(),
             "server_location": public_ip_location(),
             "carrier": usable_cell_tech(pc_app.modem_client.basic.get("cell_tech", "")) or pc_app.socket_client.modem_mode,
             "dhcp_clients_count": get_cached_expensive_op('dhcp_clients_count', pc_app.main_app.get_dhcp_clients_count),
@@ -2027,7 +2047,7 @@ def get_dashboard_data():
             "health_pct": battery_health_percentage(pc_app.socket_client),
             "voltage": pc_app.socket_client.battery_voltage,
             "charge_voltage": pc_app.socket_client.charger_voltage,
-            "board_temperature": pc_app.socket_client.board_temperature,
+            "board_temperature": _board_temperature_celsius(),
             "modem_temperature": pc_app.modem_client.basic.get("qtemp_sensors", ""),
             "modem_signal_strength": signal_strength_pct,
             "isp_name": pc_app.socket_client.isp_name,
@@ -2194,6 +2214,7 @@ def get_dashboard_data():
                     "battery_wattage_w": battery_wattage_w,
                     "battery_voltage_v": battery_voltage_v,
                     "battery_soc": battery_soc,
+                    "charge_percent": battery_soc,
                     "battery_remaining_time": remaining_time,
                 })
             except (FileNotFoundError, ValueError, PermissionError) as e:

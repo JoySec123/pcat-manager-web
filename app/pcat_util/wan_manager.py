@@ -8,7 +8,7 @@ mwan3 with one priority table of upstream slots in a fixed failover order
     wan       WAN NIC   (eth0)          network.wan / network.wan6
     wifi      WiFi upstream STA          network.wan_wifi / wan_wifi_v6
     lan       LAN NIC as upstream (eth1) network.wan_lan / wan_lan_v6
-    cellular  5G/LTE modem               network.wwan_5g / wwan_lte / wwan_fm350
+    cellular  5G/LTE modem               network.wwan / wwan_5g / wwan_lte / wwan_fm350
 
 Selection is done entirely by route metrics: slot position p in the table maps
 to metric 10*(p+1) (v6 = +1, extra family members +2 each), and the kernel
@@ -59,12 +59,14 @@ SLOTS = ("wan", "wifi", "cellular")
 
 # UCI logical interfaces per slot as (ipv4, ipv6) pairs; multi-modem slots list
 # every family member (only the one matching the fitted modem ever comes up).
+# network.wwan is netifd's modemmanager interface and handles both IP families.
 SLOT_IFACES = {
     "wan": (("wan", "wan6"),),
     "wifi": (("wan_wifi", "wan_wifi_v6"),),
     "cellular": (("wwan_5g", "wwan_5g_v6"),
                  ("wwan_lte", "wwan_lte_v6"),
-                 ("wwan_fm350", "wwan_fm350_v6")),
+                 ("wwan_fm350", "wwan_fm350_v6"),
+                 ("wwan",)),
 }
 
 # Netdevs that indicate the slot's hardware is present.
@@ -225,9 +227,9 @@ def slot_metrics(slot, priority, demoted=False):
     base = _slot_base(pos)
     offset = METRIC_DEMOTED if demoted else 0
     metrics = {}
-    for i, (v4, v6) in enumerate(_slot_iface_pairs(slot)):
-        metrics[v4] = base + 2 * i + offset
-        metrics[v6] = base + 2 * i + 1 + offset
+    for i, family in enumerate(_slot_iface_pairs(slot)):
+        for j, iface in enumerate(family):
+            metrics[iface] = base + 2 * i + j + offset
     return metrics
 
 
@@ -334,9 +336,9 @@ def _cellular_iface_pairs():
             now - _dialer_cache["time"] < _DIALER_CACHE_TTL:
         return _dialer_cache["pairs"]
     pairs = []
-    for v4, v6 in SLOT_IFACES["cellular"]:
-        protos = (uci_get("network.{}.proto".format(v4)),
-                  uci_get("network.{}.proto".format(v6)))
+    for family in SLOT_IFACES["cellular"]:
+        v4 = family[0]
+        protos = tuple(uci_get("network.{}.proto".format(iface)) for iface in family)
         if any(p in _USER_DIALER_PROTOS for p in protos):
             if v4 not in _handsoff_logged:
                 _handsoff_logged.add(v4)
@@ -345,7 +347,7 @@ def _cellular_iface_pairs():
                     "it to the user -- no enable/up/metric management".format(
                         v4, "/".join(p for p in protos if p)))
             continue
-        pairs.append((v4, v6))
+        pairs.append(family)
     _dialer_cache["time"] = now
     _dialer_cache["pairs"] = pairs
     return pairs
@@ -664,24 +666,27 @@ def apply(priority=None, wifi_radio=None):
             if _iface_exists(iface):
                 changed |= _set_if_changed("network.{}.metric".format(iface), metric)
 
-        for v4, v6 in SLOT_IFACES["wan"]:
-            changed |= _set_iface_disabled(v4, not enabled["wan"])
-            changed |= _set_iface_disabled(v6, not enabled["wan"])
-        for v4, v6 in _slot_iface_pairs("cellular"):
-            changed |= _set_iface_disabled(v4, not enabled["cellular"])
-            changed |= _set_iface_disabled(v6, not enabled["cellular"])
+        for family in SLOT_IFACES["wan"]:
+            for iface in family:
+                changed |= _set_iface_disabled(iface, not enabled["wan"])
+        for family in _slot_iface_pairs("cellular"):
+            for iface in family:
+                changed |= _set_iface_disabled(iface, not enabled["cellular"])
+                if iface == "wwan":
+                    changed |= _set_if_changed(
+                        "network.wwan.auto", "1" if enabled["cellular"] else "0")
 
         # Surviving verdicts above already had their demoted metric written, so
         # _health and UCI agree here; nothing left to reset.
         if changed:
             uci_commit("network")
             _network_reload()
-            # The modem interfaces have auto=0 in the stock config, so a reload
-            # won't start them; nudge them explicitly like the legacy toggle did.
-            for v4, v6 in _slot_iface_pairs("cellular"):
+            # Nudge modem interfaces immediately. wwan.auto=1 also lets netifd
+            # recover when ModemManager becomes ready after the web service.
+            for family in _slot_iface_pairs("cellular"):
                 action = "up" if enabled["cellular"] else "down"
-                ubus_call("network.interface.{}".format(v4), action)
-                ubus_call("network.interface.{}".format(v6), action)
+                for iface in family:
+                    ubus_call("network.interface.{}".format(iface), action)
 
         order = ">".join("{}{}".format(e["id"], "" if e["enabled"] else "(off)")
                          for e in priority)
@@ -791,7 +796,8 @@ def _slot_l3dev(slot):
     must treat False as "don't know" -- demoting a live uplink because a ubus
     hiccup made every status read fail is exactly the false-down this guards."""
     ubus_ok = False
-    for v4, _v6 in SLOT_IFACES[slot]:
+    for family in SLOT_IFACES[slot]:
+        v4 = family[0]
         status = ubus_call_strict("network.interface.{}".format(v4), "status")
         if status is None:
             continue  # this interface's state could not be read (ubus hiccup)
@@ -933,7 +939,8 @@ def _set_slot_demoted(slot, demoted, priority):
             changed |= _set_if_changed("network.{}.metric".format(iface), metric)
     if changed:
         uci_commit("network")
-        for v4, _v6 in _slot_iface_pairs(slot):
+        for family in _slot_iface_pairs(slot):
+            v4 = family[0]
             if _iface_exists(v4):
                 _ifup(v4)
         pcat_logger.logger.info("wan_manager: slot {} {} (metric base {})".format(
@@ -1375,8 +1382,8 @@ def _iface_metrics_debug(priority=None):
         is_demoted = bool((_health.get(slot) or {}).get("demoted"))
         preferred = slot_metrics(slot, priority, False)
         demoted = slot_metrics(slot, priority, True)
-        for v4, v6 in SLOT_IFACES.get(slot, ()):
-            for iface in (v4, v6):
+        for family in SLOT_IFACES.get(slot, ()):
+            for iface in family:
                 if current.get("network.{}".format(iface)) != "interface":
                     continue
                 pref = preferred.get(iface)
@@ -1452,7 +1459,8 @@ def status():
             # probe caught a redirect. The UI offers it as a login shortcut.
             "portal_url": "",
         }
-        for v4, _v6 in SLOT_IFACES[slot]:
+        for family in SLOT_IFACES[slot]:
+            v4 = family[0]
             ifstatus = ubus_call("network.interface.{}".format(v4), "status") or {}
             if ifstatus.get("up"):
                 row["up"] = True

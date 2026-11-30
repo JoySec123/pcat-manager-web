@@ -36,9 +36,9 @@ def network_tree():
     """UCI network config with every ladder interface defined (stock device)."""
     values = {}
     for pairs in wm.SLOT_IFACES.values():
-        for v4, v6 in pairs:
-            values["network.{}".format(v4)] = "interface"
-            values["network.{}".format(v6)] = "interface"
+        for family in pairs:
+            for iface in family:
+                values["network.{}".format(iface)] = "interface"
     return values
 
 
@@ -374,7 +374,7 @@ class MetricSchemeTests(WanManagerTestBase):
 
     def test_ladder_values_follow_the_fixed_slot_order(self):
         """The kernel picks the lowest metric, so these exact numbers ARE the
-        failover policy: wan 10/11 beats wifi 20/21 beats cellular 30..35."""
+        failover policy: wan 10/11 beats wifi 20/21 beats cellular 30..36."""
         pri = table("wan", "wifi", "cellular")
         self.assertEqual(wm.slot_metrics("wan", pri), {"wan": 10, "wan6": 11})
         self.assertEqual(wm.slot_metrics("wifi", pri),
@@ -382,7 +382,8 @@ class MetricSchemeTests(WanManagerTestBase):
         self.assertEqual(wm.slot_metrics("cellular", pri),
                          {"wwan_5g": 30, "wwan_5g_v6": 31,
                           "wwan_lte": 32, "wwan_lte_v6": 33,
-                          "wwan_fm350": 34, "wwan_fm350_v6": 35})
+                          "wwan_fm350": 34, "wwan_fm350_v6": 35,
+                          "wwan": 36})
 
     def test_demoted_ladder_sits_below_every_healthy_slot(self):
         """+1000 keeps a dead uplink's routes installed (so restore is
@@ -396,9 +397,10 @@ class MetricSchemeTests(WanManagerTestBase):
 
     def test_metrics_for_covers_every_slot_interface(self):
         metrics = wm.metrics_for(table("wan", "wifi", "cellular"))
-        self.assertEqual(len(metrics), 10)
+        self.assertEqual(len(metrics), 11)
         self.assertEqual(metrics["wan"], 10)
         self.assertEqual(metrics["wwan_fm350_v6"], 35)
+        self.assertEqual(metrics["wwan"], 36)
 
     def test_wifi_metrics_keep_the_historic_values_in_legacy_modes(self):
         """Upgraded devices still in auto/smart_wan must keep the proven
@@ -624,13 +626,15 @@ class ApplyTests(WanManagerTestBase):
         self.assertEqual(self.metric("wwan_fm350_v6"), "35")
         # wifi_wan owns wan_wifi's metric end to end; apply must not touch it.
         self.assertIsNone(self.metric("wan_wifi"))
-        for iface in ("wan", "wan6", "wwan_5g", "wwan_lte", "wwan_fm350"):
+        for iface in ("wan", "wan6", "wwan_5g", "wwan_lte", "wwan_fm350", "wwan"):
             self.assertEqual(
                 self.uci.get("network.{}.disabled".format(iface)), "0")
         self.assertIn("network", self.uci.commits)
         self.assertIn(("network", "reload"), self.ubus_calls)
         self.assertIn(("network.interface.wwan_5g", "up"), self.ubus_calls)
         self.assertIn(("network.interface.wwan_fm350_v6", "up"), self.ubus_calls)
+        self.assertIn(("network.interface.wwan", "up"), self.ubus_calls)
+        self.assertEqual(self.uci.get("network.wwan.auto"), "1")
         self.ww["set_sta_enabled"].assert_called_once_with(False)
         self.assertEqual(self.cfg.network_mode, "priority")
 
@@ -654,11 +658,13 @@ class ApplyTests(WanManagerTestBase):
         """Turning the cellular slot off must actually stop the modem paying
         for data: interfaces disabled in UCI and ifdown'd via ubus."""
         wm.apply(table("wan"))
-        for iface in ("wwan_5g", "wwan_lte", "wwan_fm350"):
+        for iface in ("wwan_5g", "wwan_lte", "wwan_fm350", "wwan"):
             self.assertEqual(
                 self.uci.get("network.{}.disabled".format(iface)), "1")
         self.assertIn(("network.interface.wwan_5g", "down"), self.ubus_calls)
         self.assertIn(("network.interface.wwan_lte_v6", "down"), self.ubus_calls)
+        self.assertIn(("network.interface.wwan", "down"), self.ubus_calls)
+        self.assertEqual(self.uci.get("network.wwan.auto"), "0")
 
     def test_wifi_slot_waits_for_two_radios_without_forgetting_the_user(self):
         """At boot the radios register after this process starts; the enable

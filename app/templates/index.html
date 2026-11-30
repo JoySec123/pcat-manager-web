@@ -263,7 +263,7 @@
             {% if board_name == "photonicat2" %}
             <tr>
               <td x-text="on_charging ? '{{locales['battery_remaining_charge_time']}}' : '{{locales['battery_remaining_discharge_time']}}'"></td>
-              <td class="text-right font-semibold" x-text="battery_remaining_time == null ? '-' : battery_remaining_time"></td>
+              <td class="text-right font-semibold" x-text="battery_remaining_time == null ? '-' : (battery_remaining_time === 'full' ? '{{locales["battery_full"]}}' : battery_remaining_time)"></td>
             </tr>
             {% endif %}
             <tr>
@@ -691,7 +691,7 @@
         if (!Alpine.store("app").firmware_exist) {
           return "-";
         }
-        if (this.on_charging) {
+        if (this.charge_voltage > 0) {
           return `${(this.charge_voltage / 1000).toFixed(2)} V`;
         } else {
           return "-";

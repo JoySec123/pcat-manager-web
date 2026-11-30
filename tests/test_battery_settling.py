@@ -200,6 +200,17 @@ class WiringTest(unittest.TestCase):
                       "the dashboard's raw-sysfs fallback would recompute an "
                       "estimate from unsettled current, defeating the window")
 
+    def test_dashboard_badge_uses_sysfs_soc(self):
+        self.assertIn('"charge_percent": battery_soc', self.web_src,
+                      "the badge must not show a stale 100% while sysfs reports the real SOC")
+
+    def test_input_voltage_full_battery_and_temperature_fallbacks(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app', 'templates', 'index.html')) as f:
+            index_src = f.read()
+        self.assertIn('this.charge_voltage > 0', index_src)
+        self.assertIn("remaining_time === 'full'", index_src)
+        self.assertIn('thermal_zone0/temp', self.web_src)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

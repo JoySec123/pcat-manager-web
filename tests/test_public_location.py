@@ -36,6 +36,21 @@ class PublicLocationTests(unittest.TestCase):
             self.assertEqual(self.module.public_ip_location(), 'Huangzhou, Hubei, CN')
             self.assertEqual(get.call_count, 1)
 
+    def test_ipinfo_response_also_provides_public_ip_fallback(self):
+        response = MagicMock(ok=True)
+        response.json.return_value = {
+            'ip': '223.104.124.28', 'city': 'Huangzhou',
+            'region': 'Hubei', 'country': 'CN',
+        }
+        with patch.object(self.module.requests, 'get', return_value=response):
+            self.assertEqual(self.module.public_ip_address(), '223.104.124.28')
+
+    def test_dashboard_has_direct_local_wan_fallback(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app', 'pcat_manager_web.py')) as f:
+            source = f.read()
+        self.assertGreaterEqual(source.count('or public_ip_address()'), 2)
+        self.assertGreaterEqual(source.count('or pc_app.get_local_wan_ip()'), 2)
+
 
 if __name__ == '__main__':
     unittest.main()
