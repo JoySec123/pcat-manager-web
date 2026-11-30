@@ -22,6 +22,8 @@ def _load_lxc_manager():
                  "pcat_util.openwrt"):
         if name not in sys.modules:
             sys.modules[name] = types.ModuleType(name)
+            if name == "pcat_util":
+                sys.modules[name].__path__ = [os.path.join(APP_DIR, "pcat_util")]
     ow = sys.modules["pcat_util.openwrt"]
     ow.uci_get = lambda *a, **k: ""
     ow.uci_show_dict = lambda *a, **k: {}
