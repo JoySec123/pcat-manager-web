@@ -1138,6 +1138,20 @@ class ProbeOnceTest(WifiWanHarness):
         self.curl_script({"https://": "", "http://": "\n302"})
         self.assertEqual(wifi_wan._probe_once("wlan0"), "portal")
 
+    def test_own_https_redirect_is_online(self):
+        self.curl_script({
+            "https://": "",
+            "http://": "\n308\thttps://4.photonicat.com/ip.php",
+        })
+        self.assertEqual(wifi_wan._probe_once("eth0"), "online")
+
+    def test_external_redirect_remains_a_portal(self):
+        self.curl_script({
+            "https://": "",
+            "http://": "\n302\thttp://portal.example/login",
+        })
+        self.assertEqual(wifi_wan._probe_once("eth0"), "portal")
+
     def test_http_200_with_foreign_body_is_a_portal(self):
         self.curl_script({"https://": "",
                           "http://": "<html>hotel login</html>\n200"})

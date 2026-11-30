@@ -1089,7 +1089,12 @@ def _probe_once(l3dev, doh_url=None, bypass_gid=None, record=None):
         # only TLS glitched. Treat as online, not as a portal (this misclassif-
         # ication was a big source of needless failover to cellular).
         return "online"
-    # A redirect, or a 200 whose body is someone else's page => captive portal.
+    redirect_url = urljoin(_CONN_CHECK_URL, redirect)
+    if (code in ("301", "302", "303", "307", "308")
+            and urlsplit(redirect_url).scheme == "https"
+            and _url_host(redirect_url) == _CONN_CHECK_HOST):
+        return "online"
+    # An external redirect, or a 200 whose body is someone else's page => portal.
     _note_portal_url(redirect or _portal_url_from_body(body), record, l3dev)
     return "portal"
 

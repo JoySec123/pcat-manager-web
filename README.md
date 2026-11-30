@@ -92,4 +92,5 @@ grep -i "ERROR" /tmp/pcat-manager-web.log  # Search for errors
 
 ## License
 
-Copyright Photonicat. All rights reserved.
+This project is licensed under the GNU General Public License v3 (GPL-3.0-only).
+See [LICENSE](LICENSE) for the full license text.
