@@ -4,7 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="apple-touch-icon" sizes="180x180" href="{{locales['apple_touch_icon']}}" />
-    {% if locales['favicon_32'].startswith('/oem/image/') %}
+    {% if is_photonicat2 %}
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/pcat2-favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/static/pcat2-favicon-16.png" />
+    <link rel="shortcut icon" href="/static/pcat2-favicon.ico" />
+    {% elif locales['favicon_32'].startswith('/oem/image/') %}
     <!-- This device ships its own OEM icons: leave that branding alone. -->
     <link rel="icon" type="image/png" sizes="32x32" href="{{locales['favicon_32']}}" />
     <link rel="icon" type="image/png" sizes="16x16" href="{{locales['favicon_16']}}" />
@@ -33,7 +37,8 @@
          light/dark is known before the first paint; fetching it would mean a
          flash of the wrong theme on every page load. -->
     <script>
-      window.PCAT_DEVICE_THEME = {{ (device_theme if device_theme in ("light", "dark") else None)|tojson }};
+      window.PCAT_DEVICE_THEME = {{ (device_theme if device_theme in ("light", "dark", "claude", "codex", "ios26") else None)|tojson }};
+      window.PCAT_BACKGROUND = { image: {{ background_url|tojson }}, opacity: {{ background_opacity|tojson }}, component_opacity: {{ component_opacity|tojson }} };
     </script>
     <script src="/static/theme.js?v={{ cache_bust_version }}"></script>
     <script>
@@ -69,6 +74,71 @@
           .then(function () { window.location.href = '/login'; })
           .catch(function () { window.location.href = '/login'; });
       }
+
+      function uploadBackground(file) {
+        if (!file) return;
+        if (file.size > {{max_background_bytes}}) {
+          alert('Image exceeds 5 MiB');
+          return;
+        }
+        var data = new FormData();
+        data.append('image', file);
+        fetch('/api/v1/background.json', { method: 'POST', body: data })
+          .then(function (r) {
+            return r.json().then(function (state) {
+              if (!r.ok || state.status === 'failed') throw new Error(state.message || 'Background update failed');
+              return state;
+            });
+          })
+          .then(function (state) {
+            window.PCAT_BACKGROUND = state;
+            window.PcatTheme && PcatTheme.applyBackground();
+          })
+          .catch(function (error) { alert(error.message); });
+      }
+
+      function setBackgroundOpacity(value) {
+        var data = new FormData();
+        data.append('opacity', value);
+        fetch('/api/v1/background.json', { method: 'POST', body: data })
+          .then(function (r) {
+            return r.json().then(function (state) {
+              if (!r.ok || state.status === 'failed') throw new Error(state.message || 'Background update failed');
+              return state;
+            });
+          })
+          .then(function (state) {
+            window.PCAT_BACKGROUND = state;
+            window.PcatTheme && PcatTheme.applyBackground();
+          })
+          .catch(function (error) { alert(error.message); });
+      }
+
+      function setComponentOpacity(value) {
+        var data = new FormData();
+        data.append('component_opacity', value);
+        fetch('/api/v1/background.json', { method: 'POST', body: data })
+          .then(function (r) {
+            return r.json().then(function (state) {
+              if (!r.ok || state.status === 'failed') throw new Error(state.message || 'Component opacity update failed');
+              return state;
+            });
+          })
+          .then(function (state) {
+            window.PCAT_BACKGROUND = state;
+            window.PcatTheme && PcatTheme.applyBackground();
+          })
+          .catch(function (error) { alert(error.message); });
+      }
+
+      function resetBackground() {
+        fetch('/api/v1/background.json', { method: 'DELETE' })
+          .then(function (r) { return r.json(); })
+          .then(function (state) {
+            window.PCAT_BACKGROUND = state;
+            window.PcatTheme && PcatTheme.applyBackground();
+          });
+      }
     </script>
     {% block html_head0 %}{% endblock %}
     <style type="text/css">
@@ -84,10 +154,11 @@
     </style>
     <script defer src="/static/alpine-3.15.12.js?v={{ cache_bust_version }}"></script>
     <link rel="stylesheet" href="/static/app.css?v={{ cache_bust_version }}" />
+    <link rel="stylesheet" href="/static/pcat-modern.css?v={{ cache_bust_version }}" />
     {% block html_head %}{% endblock %}
   </head>
 
-  <body class="bg-gray-100 font-sans leading-normal tracking-normal" x-data="{ user_menu_open: false, reboot_dlg_open : false, poweroff_dlg_open: false, reboot_reason: '', rebooting: false, theme_pref: (window.PcatTheme && PcatTheme.getPref()) || 'auto' }">
+  <body class="bg-gray-100 font-sans leading-normal tracking-normal" x-data="{ user_menu_open: false, reboot_dlg_open : false, poweroff_dlg_open: false, reboot_reason: '', rebooting: false, theme_pref: (window.PcatTheme && PcatTheme.getPref()) || 'auto', background_opacity: {{background_opacity}}, component_opacity: {{component_opacity}} }">
     {% if not chromeless %}
     <div class="fixed top-0 z-10 w-full bg-white px-2 shadow sm:px-0">
       <div class="container mx-auto flex flex-wrap justify-between py-0 sm:py-2">
@@ -96,19 +167,19 @@
             <img src="{{locales['logo_uri']}}" class="w-4 sm:w-10" /><span class="ml-1 hidden sm:inline sm:ml-2">{{locales["oem_name"]}}</span>{% if is_photonicat2 %}<span class="ml-1 sm:hidden">2</span>{% endif %}
           </a>
         </div>
-        <div class="flex flex-grow items-center justify-end text-sm text-gray-500">
-          <div id="network-status" class="flex flex-grow items-center justify-end text-sm text-gray-500" x-cloak x-show="$store.app.net_icons_loaded">
+        <div class="header-status flex flex-grow items-center justify-end text-sm text-gray-500">
+          <div id="network-status" class="flex items-center justify-end text-sm text-gray-500" x-cloak x-show="$store.app.net_icons_loaded">
             <!-- Modem (5G/4G) -->
-            <div class="relative" style="margin-right:1px" x-show="$store.app.modem_mode"
+            <div class="relative" x-show="$store.app.modem_mode"
                  :title="$store.app.netTip($store.app.modem_mode, $store.app.net_sim_enabled, $store.app.net_route_mode === 'mobile', 'mobile')">
-              <span class="font-bold" x-text="$store.app.modem_mode"
-                    :style="`color:${$store.app.net_sim_enabled ? '#00274D' : '#CCCCCC'};font-size:15px;line-height:1`"></span>
+              <span class="network-mode" x-text="$store.app.modem_mode"
+                    :class="$store.app.net_sim_enabled ? 'is-enabled' : ''"></span>
               <!-- red cross when the modem/SIM is disabled (xMidYMid meet keeps
                    the same ~35° angle as the LAN/WAN/WiFi crosses) -->
               <svg x-show="!$store.app.net_sim_enabled" class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 28 16" preserveAspectRatio="xMidYMid meet">
                 <line x1="4" y1="1" x2="24" y2="15" stroke="#DC2626" stroke-width="2" stroke-linecap="round"/>
               </svg>
-              <div x-show="$store.app.net_active_egress === 'mobile'" style="position:absolute;bottom:-3px;left:2px;right:2px;height:2px;background:linear-gradient(to bottom, #4ADE80, #16A34A);border-radius:1px"></div>
+              <div x-show="$store.app.net_active_egress === 'mobile'" class="status-egress"></div>
             </div>
             <!-- LAN (eth1) -->
             <div class="relative" x-show="$store.app.net_lan_exists"
@@ -121,8 +192,8 @@
                 <!-- red cross when disabled -->
                 <line x-show="!$store.app.net_lan_enabled" x1="4" y1="1" x2="24" y2="15" stroke="#DC2626" stroke-width="2" stroke-linecap="round"/>
               </svg>
-              <!-- green underline only on the actual default-route interface -->
-              <div x-show="$store.app.net_active_egress === 'lan'" style="position:absolute;bottom:-3px;left:2px;right:2px;height:2px;background:linear-gradient(to bottom, #4ADE80, #16A34A);border-radius:1px"></div>
+              <!-- green status dot only on the actual default-route interface -->
+              <div x-show="$store.app.net_active_egress === 'lan'" class="status-egress"></div>
             </div>
             <!-- WAN (eth0) -->
             <div class="relative" x-show="$store.app.net_wan_exists"
@@ -135,8 +206,8 @@
                 <!-- red cross when disabled -->
                 <line x-show="!$store.app.net_wan_enabled" x1="4" y1="1" x2="24" y2="15" stroke="#DC2626" stroke-width="2" stroke-linecap="round"/>
               </svg>
-              <!-- green underline only on the actual default-route interface -->
-              <div x-show="$store.app.net_active_egress === 'wan'" style="position:absolute;bottom:-3px;left:2px;right:2px;height:2px;background:linear-gradient(to bottom, #4ADE80, #16A34A);border-radius:1px"></div>
+              <!-- green status dot only on the actual default-route interface -->
+              <div x-show="$store.app.net_active_egress === 'wan'" class="status-egress"></div>
             </div>
             <!-- Onboard WiFi (radio0). The relay/green state is applied only when
                  the STA is actually on this radio (wifiRelaying('onboard')); when
@@ -152,8 +223,8 @@
                   :fill="$store.app.wifiRelaying('onboard') ? '#16A34A' : (!$store.app.net_wifi0_enabled ? '#CCCCCC' : '#00274D')"/>
                 <line x-show="!$store.app.net_wifi0_enabled && !$store.app.wifiRelaying('onboard')" x1="4" y1="1" x2="24" y2="15" stroke="#DC2626" stroke-width="2" stroke-linecap="round"/>
               </svg>
-              <!-- green underline when this radio's upstream WiFi carries the default route -->
-              <div x-show="$store.app.net_active_egress === 'wifi' && $store.app.wifiRelaying('onboard')" style="position:absolute;bottom:-3px;left:2px;right:2px;height:2px;background:linear-gradient(to bottom, #4ADE80, #16A34A);border-radius:1px"></div>
+              <!-- green status dot when this radio's upstream WiFi carries the default route -->
+              <div x-show="$store.app.net_active_egress === 'wifi' && $store.app.wifiRelaying('onboard')" class="status-egress"></div>
             </div>
             <!-- PCIe WiFi (radio1) — only when a PCIe radio is present. Same four
                  visual states as the onboard icon, keyed off its own radio. -->
@@ -164,7 +235,7 @@
                   :fill="$store.app.wifiRelaying('pcie') ? '#16A34A' : (!$store.app.net_wifi1_enabled ? '#CCCCCC' : '#00274D')"/>
                 <line x-show="!$store.app.net_wifi1_enabled && !$store.app.wifiRelaying('pcie')" x1="4" y1="1" x2="24" y2="15" stroke="#DC2626" stroke-width="2" stroke-linecap="round"/>
               </svg>
-              <div x-show="$store.app.net_active_egress === 'wifi' && $store.app.wifiRelaying('pcie')" style="position:absolute;bottom:-3px;left:2px;right:2px;height:2px;background:linear-gradient(to bottom, #4ADE80, #16A34A);border-radius:1px"></div>
+              <div x-show="$store.app.net_active_egress === 'wifi' && $store.app.wifiRelaying('pcie')" class="status-egress"></div>
             </div>
           </div>
 
@@ -172,8 +243,12 @@
                only for authenticated sessions. Password is NOT embedded here
                (it used to leak in a hidden field on every page). -->
           <a href="/advanced_admin" target="_blank" rel="noopener"
-             class="ml-1 mr-2 text-base underline hover:no-underline focus:ring-2 focus:ring-blue-600 cursor-pointer" title="{{locales['openwrt_tooltip']}}">
-            OpenWRT
+             class="advanced-admin-link" title="{{locales['openwrt_tooltip']}}">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+              <rect x="2.5" y="2.5" width="5" height="5" rx="1.25"/><rect x="12.5" y="2.5" width="5" height="5" rx="1.25"/>
+              <rect x="2.5" y="12.5" width="5" height="5" rx="1.25"/><rect x="12.5" y="12.5" width="5" height="5" rx="1.25"/>
+            </svg>
+            <span class="advanced-admin-label">iStoreOS</span>
           </a>
 
           <div class="mr-2 flex items-center" x-cloak x-show="$store.app.network_mode === 'all_off'">
@@ -184,7 +259,7 @@
             <img :src="$store.app.mobile_signal_strength_img"/>
           </div>
           <!-- battery -->
-          <div class="mr-2 flex items-center translate-y-[1px]" x-cloak x-show="$store.app.firmware_exist">
+          <div class="battery-status flex items-center" x-cloak x-show="$store.app.firmware_exist">
             <svg class="h-10 w-12" viewBox="0 0 32 14" fill="none" xmlns="http://www.w3.org/2000/svg">
               <!--terminal-->
               <path d="M28.5 3H29.5A1 1 0 0 1 30.5 4V7.5A1 1 0 0 1 29.5 8.5H28.5V3.5Z" fill="currentColor"/>
@@ -200,7 +275,7 @@
           <!-- /battery -->
           <div class="relative float-right inline-block">
             <div class="relative text-sm">
-              <button @click="user_menu_open = true" class="flex items-center focus:outline-none">
+              <button type="button" @click="user_menu_open = true" class="user-menu-button" :aria-expanded="user_menu_open" aria-label="{{locales['nav_settings']}}">
                 <svg xmlns="http://www.w3.org/2000/svg" class="mr-0 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
                 </svg>
@@ -208,24 +283,8 @@
               <!-- Dropdown must be a SIBLING of the button, not a child: the
                    theme-seg <button>s inside would force-close an ancestor
                    <button> during HTML parsing and wreck the whole header DOM. -->
-              <div x-cloak x-show="user_menu_open" @click.outside="user_menu_open = false" class="absolute top-0 right-0 z-30 mt-10 w-48 overflow-auto rounded border bg-white shadow-md sm:w-40">
+              <div x-cloak x-show="user_menu_open" @click.outside="user_menu_open = false" class="user-menu">
                   <ul class="list-reset">
-                    <li class="border-b border-gray-100">
-                      <a href="#" @click="reboot_reason = ''; reboot_dlg_open = true" class="flex items-center px-2 py-4 text-gray-500 no-underline hover:bg-gray-200 hover:no-underline sm:justify-start sm:py-2">
-                        <svg class="mr-2 h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
-                        </svg>
-                        {{locales["nav_reboot_device"]}}
-                      </a>
-                    </li>
-                    <li class="border-b border-gray-100">
-                      <a href="#" @click="poweroff_dlg_open = true; user_menu_open = false" class="flex items-center px-2 py-4 text-gray-500 no-underline hover:bg-gray-200 hover:no-underline sm:justify-start sm:py-2">
-                        <svg class="mr-2 h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.636 5.636a9 9 0 1012.728 0M12 3v9"></path>
-                        </svg>
-                        {{locales["nav_poweroff_device"]}}
-                      </a>
-                    </li>
                     <li class="border-b border-gray-100 px-2 py-2">
                       <!-- Theme picker: icon-only, tooltips carry the labels.
                            Default is auto (browser/system) when never set. -->
@@ -252,6 +311,23 @@
                           </svg>
                         </button>
                       </div>
+                      <div class="appearance-panel">
+                        <div class="theme-options">
+                          <button type="button" :class="{ 'is-active': theme_pref === 'claude' }" @click="theme_pref = 'claude'; window.PcatTheme && PcatTheme.setPref('claude')">{{locales["theme_claude"]}}</button>
+                          <button type="button" :class="{ 'is-active': theme_pref === 'codex' }" @click="theme_pref = 'codex'; window.PcatTheme && PcatTheme.setPref('codex')">{{locales["theme_codex"]}}</button>
+                          <button type="button" :class="{ 'is-active': theme_pref === 'ios26' }" @click="theme_pref = 'ios26'; window.PcatTheme && PcatTheme.setPref('ios26')">{{locales["theme_ios26"]}}</button>
+                        </div>
+                        <label class="text-xs">{{locales["background_image"]}}
+                          <input type="file" accept="image/png,image/jpeg,image/webp" @change="uploadBackground($event.target.files[0])" />
+                        </label>
+                        <label class="text-xs">{{locales["background_opacity"]}} <span x-text="background_opacity + '%'"></span>
+                          <input type="range" min="0" max="100" step="1" x-model="background_opacity" @input="setBackgroundOpacity($event.target.value)" />
+                        </label>
+                        <label class="text-xs">{{locales["component_opacity"]}} <span x-text="component_opacity + '%'"></span>
+                          <input type="range" min="20" max="100" step="1" x-model="component_opacity" @input="setComponentOpacity($event.target.value)" />
+                        </label>
+                        <button type="button" @click="resetBackground">{{locales["background_reset"]}}</button>
+                      </div>
                     </li>
                     <li class="border-b border-gray-100">
                       <a href="/switch_locale" title="{{locales['switch_to_locale_tip']}}" class="flex items-center px-2 py-4 text-gray-500 no-underline hover:bg-gray-200 hover:no-underline sm:justify-start sm:py-2">
@@ -270,6 +346,22 @@
                       </a>
                     </li>
                     {% endif %}
+                    <li class="border-t border-b border-gray-100">
+                      <a href="#" @click="reboot_reason = ''; reboot_dlg_open = true" class="flex items-center px-2 py-4 text-gray-500 no-underline hover:bg-gray-200 hover:no-underline sm:justify-start sm:py-2">
+                        <svg class="mr-2 h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                        </svg>
+                        {{locales["nav_reboot_device"]}}
+                      </a>
+                    </li>
+                    <li class="border-b border-gray-100">
+                      <a href="#" @click="poweroff_dlg_open = true; user_menu_open = false" class="flex items-center px-2 py-4 text-gray-500 no-underline hover:bg-gray-200 hover:no-underline sm:justify-start sm:py-2">
+                        <svg class="mr-2 h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.636 5.636a9 9 0 1012.728 0M12 3v9"></path>
+                        </svg>
+                        {{locales["nav_poweroff_device"]}}
+                      </a>
+                    </li>
                     <li class="border-b border-gray-100">
                       <a href="/logout" @click.prevent="logout()" class="flex items-center px-2 py-4 text-gray-500 no-underline hover:bg-gray-200 hover:no-underline sm:justify-start sm:py-2">
                         <svg xmlns="http://www.w3.org/2000/svg" class="mr-2 h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -281,7 +373,6 @@
                   </ul>
                 </div>
 
-              {% include "_reboot_confirm_modal.html" %} {% include "_poweroff_confirm_modal.html" %} {% include "_rebooting_modal.html" %}
             </div>
             <!-- /relative text-sm -->
           </div>
@@ -292,22 +383,26 @@
           <li class="w-16 sm:w-24" style="height: 50px;">
             <a class="flex items-center justify-center space-x-2 h-full" :class="$store.app.page == 'index' ? 'nav-active' : 'nav'" href="/">
               <img src="/static/home.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+              <span class="nav-label">{{locales["nav_dashboard"]}}</span>
             </a>
           </li>
           <li class="w-16 sm:w-24" style="height: 50px;">
             <a class="nav flex items-center justify-center space-x-2 h-full" :class="$store.app.page == 'settings' ? 'nav-active' : 'nav'" href="/device_control">
               <img src="/static/settings.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+              <span class="nav-label">{{locales["nav_settings"]}}</span>
             </a>
           </li>
           <li class="w-16 sm:w-24" style="height: 50px;">
             <a class="nav flex items-center justify-center space-x-2 h-full" :class="$store.app.page == 'modem' ? 'nav-active' : 'nav'" href="/modem">
               <img src="/static/tower.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+              <span class="nav-label">{{locales["nav_modem"]}}</span>
             </a>
           </li>
           {% if phone_enabled %}
           <li class="w-16 sm:w-24" style="height: 50px;">
             <a class="nav flex items-center justify-center space-x-2 h-full" :class="$store.app.page == 'phone' ? 'nav-active' : 'nav'" href="/phone">
               <img src="/static/phone.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+              <span class="nav-label">{{locales["nav_phone"]}}</span>
             </a>
           </li>
           {% endif %}
@@ -315,18 +410,21 @@
           <li class="w-16 sm:w-24" style="height: 50px;">
             <a class="nav flex items-center justify-center space-x-2 h-full" :class="$store.app.page == 'screen' ? 'nav-active' : 'nav'" href="/screen">
               <img src="/static/screen.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+              <span class="nav-label">{{locales["nav_screen"]}}</span>
             </a>
           </li>
           {% endif %}
           <li class="w-16 sm:w-24" style="height: 50px;">
             <a class="nav flex items-center justify-center space-x-2 h-full" :class="$store.app.page == 'statistics' ? 'nav-active' : 'nav'" href="/stats">
               <img src="/static/stats.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+              <span class="nav-label">{{locales["nav_statistics"]}}</span>
             </a>
           </li>
           {% if nas_enabled %}
           <li class="w-16 sm:w-24" style="height: 50px;">
             <a class="nav flex items-center justify-center space-x-2 h-full" :class="$store.app.page == 'nas' ? 'nav-active' : 'nav'" href="/nas">
               <img src="/static/nas.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+              <span class="nav-label">{{locales["nav_nas"]}}</span>
             </a>
           </li>
           {% endif %}
@@ -334,6 +432,7 @@
           <li class="w-16 sm:w-24" style="height: 50px;">
             <a class="nav flex items-center justify-center space-x-2 h-full" :class="$store.app.page == 'lxc' ? 'nav-active' : 'nav'" href="/lxc">
               <img src="/static/lxc.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+              <span class="nav-label">{{locales["nav_lxc"]}}</span>
             </a>
           </li>
           {% endif %}
@@ -341,6 +440,7 @@
           <li class="w-16 sm:w-24" style="height: 50px;">
             <a class="nav flex items-center justify-center space-x-2 h-full" :class="$store.app.page == 'gps' ? 'nav-active' : 'nav'" href="/gps">
               <img src="/static/gps.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+              <span class="nav-label">{{locales["nav_gps"]}}</span>
             </a>
           </li>
           {% endif %}
@@ -348,20 +448,27 @@
           <li class="w-16 sm:w-24" style="height: 50px;">
             <a class="nav flex items-center justify-center space-x-2 h-full" :class="$store.app.page == 'terminal' ? 'nav-active' : 'nav'" href="/terminal">
               <img src="/static/console.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+              <span class="nav-label">{{locales["nav_terminal"]}}</span>
             </a>
           </li>
           {% endif %}
+          {% if not is_photonicat2 %}
           <li class="w-16 sm:w-24" style="height: 50px;">
             <a class="nav flex items-center justify-center space-x-2 h-full" :class="$store.app.page == 'update' ? 'nav-active' : 'nav'" href="/update">
               <img src="/static/software.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+              <span class="nav-label">{{locales["nav_update"]}}</span>
             </a>
           </li>
+          {% endif %}
         </ul>
       </div>
     </div>
     <!-- /end nav header -->
     {% endif %}
-    {% block content %}{% endblock %}
+    {% include "_reboot_confirm_modal.html" %} {% include "_poweroff_confirm_modal.html" %} {% include "_rebooting_modal.html" %}
+    <main id="page-content"{% if not chromeless %} class="has-site-header"{% endif %}>
+      {% block content %}{% endblock %}
+    </main>
     {% if not chromeless %}
     <!--bottom nav -->
     <div class="fixed bottom-0 z-20 flex w-full flex-grow items-center border-t border-gray-300 bg-gray-200 sm:hidden" id="bottom-nav-content">
@@ -369,22 +476,26 @@
         <li class="w-24">
           <a aria-current="page" class="flex items-center justify-center space-x-2 py-2" :class="$store.app.page == 'index' ? 'nav-active' : 'nav'" href="/">
             <img src="/static/home.svg" />
+            <span class="nav-label">{{locales["nav_dashboard"]}}</span>
           </a>
         </li>
         <li class="w-24">
           <a class="nav flex items-center justify-center space-x-2 py-2" :class="$store.app.page == 'settings' ? 'nav-active' : 'nav'" href="/device_control">
             <img src="/static/settings.svg" />
+            <span class="nav-label">{{locales["nav_settings"]}}</span>
           </a>
         </li>
         <li class="w-24">
           <a class="nav flex items-center justify-center space-x-2 py-2" :class="$store.app.page == 'modem' ? 'nav-active' : 'nav'" href="/modem">
             <img src="/static/tower.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+            <span class="nav-label">{{locales["nav_modem"]}}</span>
           </a>
         </li>
         {% if phone_enabled %}
         <li class="w-24">
           <a class="nav flex items-center justify-center space-x-2 py-2" :class="$store.app.page == 'phone' ? 'nav-active' : 'nav'" href="/phone">
             <img src="/static/phone.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+            <span class="nav-label">{{locales["nav_phone"]}}</span>
           </a>
         </li>
         {% endif %}
@@ -392,18 +503,21 @@
         <li class="w-24">
           <a class="nav flex items-center justify-center space-x-2 py-2" :class="$store.app.page == 'screen' ? 'nav-active' : 'nav'" href="/screen">
             <img src="/static/screen.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+            <span class="nav-label">{{locales["nav_screen"]}}</span>
           </a>
         </li>
         {% endif %}
         <li class="w-24">
           <a class="nav flex items-center justify-center space-x-2 py-2" :class="$store.app.page == 'statistics' ? 'nav-active' : 'nav'" href="/stats">
             <img src="/static/stats.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+            <span class="nav-label">{{locales["nav_statistics"]}}</span>
           </a>
         </li>
         {% if nas_enabled %}
         <li class="w-24">
           <a class="nav flex items-center justify-center space-x-2 py-2" :class="$store.app.page == 'nas' ? 'nav-active' : 'nav'" href="/nas">
             <img src="/static/nas.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+            <span class="nav-label">{{locales["nav_nas"]}}</span>
           </a>
         </li>
         {% endif %}
@@ -411,6 +525,7 @@
         <li class="w-24">
           <a class="nav flex items-center justify-center space-x-2 py-2" :class="$store.app.page == 'lxc' ? 'nav-active' : 'nav'" href="/lxc">
             <img src="/static/lxc.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+            <span class="nav-label">{{locales["nav_lxc"]}}</span>
           </a>
         </li>
         {% endif %}
@@ -418,6 +533,7 @@
         <li class="w-24">
           <a class="nav flex items-center justify-center space-x-2 py-2" :class="$store.app.page == 'gps' ? 'nav-active' : 'nav'" href="/gps">
             <img src="/static/gps.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+            <span class="nav-label">{{locales["nav_gps"]}}</span>
           </a>
         </li>
         {% endif %}
@@ -425,14 +541,18 @@
         <li class="w-24">
           <a class="nav flex items-center justify-center space-x-2 py-2" :class="$store.app.page == 'terminal' ? 'nav-active' : 'nav'" href="/terminal">
             <img src="/static/console.svg" class="max-w-6 max-h-6 w-auto h-auto" />
+            <span class="nav-label">{{locales["nav_terminal"]}}</span>
           </a>
         </li>
         {% endif %}
+        {% if not is_photonicat2 %}
         <li class="w-24">
           <a class="nav flex items-center justify-center space-x-2 py-2" :class="$store.app.page == 'update' ? 'nav-active' : 'nav'" href="/update">
             <img src="/static/software.svg" />
+            <span class="nav-label">{{locales["nav_update"]}}</span>
           </a>
         </li>
+        {% endif %}
       </ul>
       <div class="hidden sm:block"></div>
     </div>
@@ -441,7 +561,7 @@
       <div class="container mx-auto flex w-full items-center justify-between px-4 py-1.5 sm:px-0">
         <div>
           <ul class="flex gap-2 text-sm">
-            <li class="text-pcatgray3" x-text="$store.app.date + ' ' + $store.app.time"></li>
+            <li class="footer-clock" x-text="$store.app.footer_datetime()"></li>
           </ul>
         </div>
         <div class="flex items-center gap-2">
@@ -460,6 +580,18 @@
       </div>
     </footer>
     {% endif %}
+    <script>
+      (function () {
+        var header = document.querySelector('.fixed.top-0');
+        if (!header) return;
+        function updateHeaderClearance() {
+          document.documentElement.style.setProperty('--pcat-header-height', header.getBoundingClientRect().height + 'px');
+        }
+        updateHeaderClearance();
+        if (window.ResizeObserver) new ResizeObserver(updateHeaderClearance).observe(header);
+        window.addEventListener('resize', updateHeaderClearance);
+      })();
+    </script>
     <script type="text/javascript">
       // Format phone number for display: add space after country code (e.g. +8613800138002 → +86 13800138002)
       window.formatPhoneNumber = function(number) {
@@ -662,6 +794,7 @@
                 this.charge_percent = data.charge_percent;
                 this.date = data.date;
                 this.time = data.time;
+                this.set_footer_time(data.date, data.time);
                 this.car_mode.enabled = data.carmode.enabled;
                 if (this.car_mode.enabled === "true") {
                   if (this.car_mode.countdown !== data.carmode.countdown && data.carmode.countdown !== data.carmode.timeout) {
@@ -700,9 +833,28 @@
                 }
               });
           },
+          set_footer_time(date, time) {
+            const dateParts = (date || "").split("-").map(Number);
+            const timeParts = (time || "").split(":").map(Number);
+            if (dateParts.length !== 3 || timeParts.length < 2 || [...dateParts, ...timeParts].some(n => !Number.isFinite(n))) return;
+            const value = new Date(dateParts[0], dateParts[1] - 1, dateParts[2], timeParts[0], timeParts[1], timeParts[2] || 0).getTime();
+            if (Number.isFinite(value)) this.footer_now = value;
+          },
+          update_footer_clock() {
+            if (this.footer_now) this.footer_now += 1000;
+          },
+          footer_datetime() {
+            if (!this.footer_now) return (this.date + " " + this.time).trim();
+            const value = new Date(this.footer_now);
+            const pad = n => String(n).padStart(2, "0");
+            return value.getFullYear() + "-" + pad(value.getMonth() + 1) + "-" + pad(value.getDate()) + " " + pad(value.getHours()) + ":" + pad(value.getMinutes()) + ":" + pad(value.getSeconds());
+          },
           init() {
             this.fetch_status();
             this.fetchTips();
+            setInterval(() => {
+              this.update_footer_clock();
+            }, 1000);
             setInterval(() => {
               // Don't poll the router while the tab is hidden; a forgotten
               // background tab otherwise keeps its CPU (and battery) busy.
@@ -726,6 +878,7 @@
           charge_percent: 0,
           date: "",
           time: "",
+          footer_now: 0,
           car_mode: { countdown: 0, enabled: "false", timeout: 0 },
           network_route_mode: "",
           network_mode: "",
@@ -801,7 +954,7 @@
           //   disabled            -> red cross line over a grey icon
           //   enabled, inactive   -> light-grey icon (link/carrier down)
           //   enabled, active     -> solid dark icon (link up)
-          //   active egress (WAN) -> green underline (exactly one icon)
+          //   active egress (WAN) -> green status dot (exactly one icon)
           // `active` means: has carrier (eth) / connected (wifi,modem).
           netFill(enabled, active) {
             if (!enabled) return '#CCCCCC';
@@ -935,9 +1088,11 @@
       };
     </script>
     {% block bottom %}{% endblock %}
-    <div x-show="$store.app.notifation_text !== ''" 
-         :class="$store.app.notifation_text.includes('成功') || $store.app.notifation_text.includes('succeed') ? 'border-green-300 bg-green-50 text-green-800' : 'border-blue-300 bg-blue-50 text-blue-800'" 
-         class="absolute top-[32px] right-[32px] z-50 hidden w-48 -translate-y-2 p-2 text-center shadow transition duration-500 ease-in-out" 
+    <div x-show="$store.app.notifation_text !== ''"
+         role="status"
+         aria-live="polite"
+         :class="$store.app.notifation_text.includes('成功') || $store.app.notifation_text.includes('succeed') ? 'border-green-300 bg-green-50 text-green-800' : 'border-blue-300 bg-blue-50 text-blue-800'"
+         class="app-toast border p-4 text-center shadow-lg transition duration-500 ease-in-out"
          x-text="$store.app.notifation_text"></div>
   </body>
 </html>

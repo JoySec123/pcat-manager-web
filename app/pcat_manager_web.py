@@ -7,12 +7,13 @@
 # - Security headers (X-Frame-Options, CSP, etc.)
 # - Reasonable session lifetimes (30 days default, 180 days remember)
 
-from flask import Flask, jsonify, render_template, request, redirect, session, make_response, url_for, g
+from flask import Flask, jsonify, render_template, request, redirect, session, make_response, url_for, g, send_file
 from flask import Response, stream_with_context
 from pc_call_audio import call_audio_bridge
 from werkzeug.exceptions import HTTPException
 from datetime import datetime, date, timedelta
 import secrets
+import requests
 import time
 import urllib.parse
 from pcat_util import user_auth, pcat_logger, command_parser, hardware_util, isp_dict, wifi_wan, wifi_radio, wan_manager, captive
@@ -43,6 +44,8 @@ import remember_token
 import power_event_log
 import battery_history
 import gauge_learning_log
+import background as bg
+import advanced_themes
 import locales as _locales
 import nt
 import pc_modem_client
@@ -534,7 +537,11 @@ def inject_cache_bust():
             # appearance is known before first paint. "auto" means nobody has
             # chosen and each browser follows its own prefers-color-scheme.
             'device_theme': explicit_theme() or "auto",
-            'theme_accent': theme_accent()}
+            'theme_accent': theme_accent(),
+            'background_url': bg.background_url(),
+            'background_opacity': bg.background_opacity(),
+            'component_opacity': bg.component_opacity(),
+            'max_background_bytes': bg.MAX_BACKGROUND_BYTES}
 
 # Generate or load persistent SECRET_KEY to maintain sessions across restarts
 def get_or_create_secret_key():
@@ -1157,13 +1164,13 @@ def is_chinese_locale():
 # nullable field because "auto" is what the UI shows and what theme.js already
 # means by "follow prefers-color-scheme".
 UI_THEME_KEY = "ui_theme"
-VALID_THEMES = ("light", "dark")
+VALID_THEMES = ("light", "dark", "claude", "codex", "ios26")
 
 
 def explicit_theme():
     """The appearance an operator picked for this device, or None.
 
-    Only light/dark are stored. "auto" is recorded by clearing the key, so a
+    Named appearance presets are stored. "auto" is recorded by clearing the key, so a
     device that has been set back to auto is indistinguishable from one nobody
     ever touched -- which is what lets each browser follow its own
     prefers-color-scheme again.
@@ -1470,6 +1477,54 @@ def save_theme_api():
     if not set_explicit_theme(theme):
         return jsonify({"status": "failed", "message": "Invalid theme"}), 400
     return jsonify({"status": "ok", "theme": theme})
+
+
+def _background_state():
+    return {
+        "status": "ok",
+        "image": bg.background_url(),
+        "opacity": bg.background_opacity(),
+        "component_opacity": bg.component_opacity(),
+        "max_bytes": bg.MAX_BACKGROUND_BYTES,
+    }
+
+
+@flask_app.route("/api/v1/background-image")
+def background_image():
+    if not bg.background_url():
+        return render_error_page(404)
+    return send_file(bg.BACKGROUND_PATH, mimetype="image/png", max_age=0)
+
+
+@flask_app.route("/api/v1/background.json", methods=["GET", "POST", "DELETE"])
+@api_session_strict
+def background_api():
+    if request.method == "GET":
+        return jsonify(_background_state())
+    if request.method == "DELETE":
+        bg.delete_background()
+        return jsonify(_background_state())
+
+    upload = request.files.get("image")
+    if upload:
+        if request.content_length and request.content_length > bg.MAX_BACKGROUND_BYTES + 65536:
+            return jsonify({"status": "failed", "message": "Image exceeds 5 MiB"}), 413
+        try:
+            bg.save_background(upload.read(bg.MAX_BACKGROUND_BYTES + 1))
+        except ValueError as exc:
+            return jsonify({"status": "failed", "message": str(exc)}), 400
+
+    if "opacity" in request.form or "opacity" in request.args:
+        try:
+            bg.set_background_opacity(request.values.get("opacity"))
+        except ValueError:
+            return jsonify({"status": "failed", "message": "Invalid opacity"}), 400
+    if "component_opacity" in request.form or "component_opacity" in request.args:
+        try:
+            bg.set_component_opacity(request.values.get("component_opacity"))
+        except ValueError:
+            return jsonify({"status": "failed", "message": "Invalid component opacity"}), 400
+    return jsonify(_background_state())
 
 
 # ISP lookup cache - MCC/MNC data rarely changes
@@ -1838,6 +1893,35 @@ def modem_hw_present():
     return not pc_app.is_wwan_powered()
 
 
+_public_location_cache = {"timestamp": 0.0, "value": ""}
+
+
+def public_ip_location():
+    global _public_location_cache
+    now = time.time()
+    if now - _public_location_cache["timestamp"] < 900:
+        return _public_location_cache["value"]
+    for verify in (True, False):
+        try:
+            response = requests.get("https://ipinfo.io/json", timeout=8, verify=verify)
+            if not response.ok:
+                continue
+            data = response.json()
+            parts = []
+            for key in ("city", "region", "country"):
+                value = str(data.get(key) or "").strip()
+                if value and value not in parts:
+                    parts.append(value)
+            if parts:
+                _public_location_cache = {"timestamp": now, "value": ", ".join(parts)}
+                break
+        except Exception:
+            continue
+    else:
+        _public_location_cache["timestamp"] = now
+    return _public_location_cache["value"]
+
+
 def get_dashboard_data():
     """Get dashboard data with caching to enable single refresh sharing"""
     with dashboard_cache['lock']:
@@ -1917,6 +2001,7 @@ def get_dashboard_data():
             "wan_ip": pc_app.main_app.wan_ip,
             "wan_ipv6": pc_app.main_app.wan_ipv6,
             "local_wan_ip": pc_app.main_app.local_wan_ip,
+            "server_location": public_ip_location(),
             "carrier": usable_cell_tech(pc_app.modem_client.basic.get("cell_tech", "")) or pc_app.socket_client.modem_mode,
             "dhcp_clients_count": get_cached_expensive_op('dhcp_clients_count', pc_app.main_app.get_dhcp_clients_count),
             # Display coercion only: the shutdown logic reads the raw count and
@@ -1938,6 +2023,7 @@ def get_dashboard_data():
             "wifi_signal_percent": _wifi_wan_state.get("signal_percent"),
             "on_charging": pc_app.socket_client.on_charging,
             "charge_percent": pc_app.socket_client.charge_percent,
+            "health_pct": battery_health_percentage(pc_app.socket_client),
             "voltage": pc_app.socket_client.battery_voltage,
             "charge_voltage": pc_app.socket_client.charger_voltage,
             "board_temperature": pc_app.socket_client.board_temperature,
@@ -5330,6 +5416,8 @@ def statistics_reset_action():
 
 @flask_app.route("/update")
 def update_action():
+    if is_photonicat2:
+        return redirect("/")
     if 'username' not in session:
         return redirect(f"/login?next={request.path}")
 
@@ -7188,6 +7276,25 @@ def beeper_status_api():
     rsp.headers['Content-Type'] = 'application/json'
     return rsp
 
+def battery_health_percentage(client):
+    health_pct = client.battery_health_pct_mcu
+    full_charge_seen = getattr(client, "battery_full_charge_seen", None)
+    proto_ver = client.battery_proto_ver
+    mcu_computes_health = isinstance(proto_ver, int) and proto_ver >= 6
+    if full_charge_seen is False:
+        return None
+    if (health_pct is None and not mcu_computes_health and
+            client.battery_capacity_learned and
+            client.battery_full_capacity and client.battery_nominal_capacity):
+        try:
+            return round(
+                (int(client.battery_full_capacity) /
+                 int(client.battery_nominal_capacity)) * 100.0, 1)
+        except (TypeError, ValueError, ZeroDivisionError):
+            return None
+    return health_pct
+
+
 @flask_app.route("/api/v1/battery_info.json", methods=['GET'])
 @api_auth_required
 def battery_info_get_api():
@@ -7213,28 +7320,8 @@ def battery_info_get_api():
         # >= RA2E1260719003 computes this itself (EMA-smoothed learned
         # capacity, capped at 100 like Apple) -- prefer that; fall back to
         # deriving it from full/nominal on older firmware.
-        health_pct = client.battery_health_pct_mcu
-        # MCU fw >= RA2E1261016000 also reports whether the pack has ever been
-        # charged to a real 100%. If not (e.g. a charge limit below 100% is
-        # set), the full->empty capacity measurement never ran, so the MCU
-        # withholds health and the derived fallback below must not fill it in.
-        # The fallback is also limited to firmware that predates MCU-computed
-        # health (battery-info proto < 6): from proto 6 on, an absent health is
-        # the MCU's own verdict, even when the daemon is too old to forward
-        # full-charge-seen.
+        health_pct = battery_health_percentage(client)
         full_charge_seen = getattr(client, "battery_full_charge_seen", None)
-        proto_ver = client.battery_proto_ver
-        mcu_computes_health = isinstance(proto_ver, int) and proto_ver >= 6
-        if full_charge_seen is False:
-            health_pct = None
-        elif (health_pct is None and not mcu_computes_health and
-                client.battery_capacity_learned and
-                full_capacity and nominal_capacity):
-            try:
-                health_pct = round(
-                    (int(full_capacity) / int(nominal_capacity)) * 100.0, 1)
-            except (TypeError, ValueError, ZeroDivisionError):
-                health_pct = None
         # Extended fields (MCU fw >= RA2E1260717006): learned pack internal
         # resistance and cumulative machine-on time. None on older firmware;
         # the page shows the rows only when present.
@@ -8799,6 +8886,8 @@ def sms_action():
 @api_auth_required
 def api_screen_user_config():
     screen_config = pc_app.screen_client.get_user_config()
+    if advanced_themes.migrate_location_sources(screen_config):
+        pc_app.screen_client.save_user_config(screen_config)
     rsp = make_response(screen_config)
     rsp.headers['Content-Type'] = 'application/json'
     return rsp
@@ -8821,6 +8910,51 @@ def api_screen_default_config():
     rsp = make_response(screen_config)
     rsp.headers['Content-Type'] = 'application/json'
     return rsp
+
+@flask_app.route("/api/v1/screen/advanced-themes", methods=['GET'])
+@api_session_strict
+def advanced_theme_list_api():
+    return jsonify({"status": "ok", "themes": advanced_themes.list_user_themes()})
+
+
+@flask_app.route("/api/v1/screen/advanced-themes", methods=['POST'])
+@api_session_strict
+def advanced_theme_upload_api():
+    upload = request.files.get("theme")
+    if upload is None or not upload.filename:
+        return jsonify({"status": "failed", "message": "Choose a JSON theme package"}), 400
+    if not upload.filename.lower().endswith(".json"):
+        return jsonify({"status": "failed", "message": "Only .json theme packages are accepted"}), 400
+    try:
+        item = advanced_themes.save_user_theme(upload.filename, upload.read())
+        return jsonify({"status": "ok", "theme": item}), 201
+    except (ValueError, OSError) as exc:
+        return jsonify({"status": "failed", "message": str(exc)}), 400
+
+
+@flask_app.route("/api/v1/screen/advanced-themes/<key>.json", methods=['GET'])
+@api_session_strict
+def advanced_theme_get_api(key):
+    try:
+        if request.args.get("download") == "1":
+            return send_file(advanced_themes.user_theme_path(key), mimetype="application/json",
+                             as_attachment=True, download_name=key + ".json", max_age=0)
+        return jsonify(advanced_themes.get_user_theme(key))
+    except (ValueError, OSError, json.JSONDecodeError):
+        return jsonify({"status": "failed", "message": "Theme package not found"}), 404
+
+
+@flask_app.route("/api/v1/screen/advanced-themes/<key>.json", methods=['DELETE'])
+@api_session_strict
+def advanced_theme_delete_api(key):
+    try:
+        advanced_themes.delete_user_theme(key)
+        return jsonify({"status": "ok"})
+    except ValueError as exc:
+        return jsonify({"status": "failed", "message": str(exc)}), 400
+    except OSError:
+        return jsonify({"status": "failed", "message": "Theme package not found"}), 404
+
 
 @flask_app.route("/api/v1/screen/custom_metrics/status", methods=['GET'])
 @api_auth_required

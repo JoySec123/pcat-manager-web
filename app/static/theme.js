@@ -1,32 +1,18 @@
-/**
- * Night mode / theme preference.
- * Values: "auto" (follow browser prefers-color-scheme), "light", "dark".
- *
- * Resolved most deliberate signal first, the same rule the UI language uses:
- *
- *   1. An explicit device-wide choice (light/dark), rendered into <head> as
- *      window.PCAT_DEVICE_THEME before this file runs. It applies to every
- *      browser, because "set the appearance" on an appliance is expected to
- *      mean the appliance, not the tab it was clicked in.
- *   2. Otherwise this browser's localStorage, which is all an unauthenticated
- *      visitor on the login page can set.
- *   3. Otherwise the browser's own prefers-color-scheme.
- *
- * "auto" is the absence of a device choice rather than a third stored value,
- * so setting a device back to auto genuinely returns every browser to its own
- * system preference.
- *
- * Still applied from localStorage/inline before paint: this file is loaded
- * with a blocking <script> in <head>, so no request is made before the first
- * paint and there is no flash of the wrong theme.
- */
 (function (global) {
   var KEY = "pcat-theme";
-  var VALID = { auto: 1, light: 1, dark: 1 };
+  var VALID = { auto: 1, light: 1, dark: 1, claude: 1, codex: 1, ios26: 1 };
+  var ACCENTS = {
+    auto: "#0ed3cf",
+    light: "#0ed3cf",
+    dark: "#60a5fa",
+    claude: "#d97757",
+    codex: "#111827",
+    ios26: "#007aff"
+  };
 
   function devicePref() {
     var v = global.PCAT_DEVICE_THEME;
-    return v === "light" || v === "dark" ? v : null;
+    return VALID[v] ? v : null;
   }
 
   function browserPref() {
@@ -51,8 +37,23 @@
 
   function resolveDark(pref) {
     if (pref === "dark") return true;
-    if (pref === "light") return false;
+    if (VALID[pref]) return false;
     return systemDark();
+  }
+
+  function applyBackground() {
+    var bg = global.PCAT_BACKGROUND || {};
+    var root = document.documentElement;
+    var opacity = Number(bg.opacity);
+    if (!Number.isFinite(opacity)) opacity = 35;
+    opacity = Math.max(0, Math.min(100, opacity));
+    root.classList.toggle("has-custom-background", !!bg.image);
+    root.style.setProperty("--pcat-background-image", bg.image ? 'url("' + bg.image + '")' : "none");
+    root.style.setProperty("--pcat-background-opacity", String(opacity / 100));
+    var componentOpacity = Number(bg.component_opacity);
+    if (!Number.isFinite(componentOpacity)) componentOpacity = 88;
+    componentOpacity = Math.max(20, Math.min(100, componentOpacity));
+    root.style.setProperty("--pcat-surface-alpha", String(componentOpacity / 100));
   }
 
   function apply(pref) {
@@ -62,10 +63,11 @@
     root.classList.toggle("dark", dark);
     root.setAttribute("data-theme", pref);
     root.setAttribute("data-theme-resolved", dark ? "dark" : "light");
+    applyBackground();
     try {
       var metas = document.querySelectorAll('meta[name="theme-color"]');
       for (var i = 0; i < metas.length; i++) {
-        metas[i].setAttribute("content", dark ? "#0f1419" : "#0ed3cf");
+        metas[i].setAttribute("content", dark ? "#0f1419" : (ACCENTS[pref] || ACCENTS.auto));
       }
     } catch (e) {}
     try {
@@ -83,16 +85,7 @@
     try {
       localStorage.setItem(KEY, pref);
     } catch (e) {}
-    /* Update the device value we were rendered with, so the choice takes
-     * effect immediately rather than after a reload -- and so picking "auto"
-     * actually escapes a device-wide light/dark instead of being overruled by
-     * the stale value on this page. */
     global.PCAT_DEVICE_THEME = pref === "auto" ? null : pref;
-    /* Persist device-wide. Best effort by design: the login page's cycle is
-     * unauthenticated and gets a 401, which correctly leaves that visitor with
-     * a localStorage-only preference. The CSRF wrapper in _base.html installs
-     * itself after this file loads but long before any click, so the token is
-     * attached by then. */
     try {
       global.fetch("/api/v1/theme.json", {
         method: "POST",
@@ -104,14 +97,13 @@
   }
 
   function cycle() {
-    var order = ["auto", "light", "dark"];
+    var order = ["auto", "light", "dark", "claude", "codex", "ios26"];
     var cur = getPref();
     var next = order[(order.indexOf(cur) + 1) % order.length];
     setPref(next);
     return next;
   }
 
-  // Apply immediately (before first paint when loaded in <head>)
   apply(getPref());
 
   if (global.matchMedia) {
@@ -130,6 +122,7 @@
     getPref: getPref,
     setPref: setPref,
     apply: apply,
+    applyBackground: applyBackground,
     cycle: cycle,
     isDark: function () {
       return document.documentElement.classList.contains("dark");

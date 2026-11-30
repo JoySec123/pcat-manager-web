@@ -5,8 +5,8 @@
     <h1 class="px-1 py-4 font-bold uppercase text-gray-600">{{locales["nav_dashboard"]}}</h1>
   </div>
   
-  <div x-data="dashboard" class="mb-8 grid w-full grid-cols-1 gap-4 px-2 leading-normal text-gray-800 md:grid-cols-2 md:px-0">
-    <div class="grow rounded border bg-white shadow">
+  <div x-data="dashboard" class="dashboard-grid mb-8 grid w-full grid-cols-1 gap-4 px-2 leading-normal text-gray-800 md:grid-cols-2 md:px-0">
+    <div class="dashboard-card grow rounded border bg-white shadow">
       <div class="flex justify-between border-b py-2 px-3">
         <h5 class="font-bold text-gray-600">{{locales["card_main_status"]}}</h5>
       </div>
@@ -110,7 +110,7 @@
         </table>
       </div>
     </div>
-    <div class="grow rounded border bg-white shadow">
+    <div class="dashboard-card grow rounded border bg-white shadow">
       <div class="flex justify-between border-b py-2 px-3">
         <h5 class="font-bold text-gray-600">{{locales["card_system"]}}</h5>
       </div>
@@ -154,7 +154,7 @@
         </table>
       </div>
     </div>
-    <div class="grow rounded border bg-white shadow">
+    <div class="dashboard-card grow rounded border bg-white shadow">
       <div class="flex justify-between border-b py-2 px-3">
         <h5 class="font-bold text-gray-600">{{locales["card_connection"]}}</h5>
       </div>
@@ -163,7 +163,11 @@
           <tbody>
             <tr>
               <td>{{locales["ip_address"]}}</td>
-              <td class="text-right font-semibold" x-text="wan_ip"></td>
+              <td class="text-right font-semibold" x-text="wan_ip || '--'"></td>
+            </tr>
+            <tr>
+              <td>{{locales["geolocation"]}}</td>
+              <td class="text-right font-semibold" x-text="server_location || '--'"></td>
             </tr>
             <tr x-show="wan_ipv6">
               <td>{{locales["ipv6_address"]}}</td>
@@ -230,7 +234,7 @@
         </table>
       </div>
     </div>
-    <div class="grow rounded border bg-white shadow">
+    <div class="dashboard-card grow rounded border bg-white shadow">
       <div class="flex justify-between border-b py-2 px-3">
         <h5 class="font-bold text-gray-600">{{locales["card_hardware"]}}</h5>
       </div>
@@ -247,6 +251,10 @@
                 {% endif %}
               </td>
               <td x-cloak class="text-right font-semibold" x-text="voltage_status"></td>
+            </tr>
+            <tr>
+              <td><a href="/dev" class="no-underline" title="{{locales['dashboard_battery_health_tip']}}">{{locales["dashboard_battery_health"]}}</a></td>
+              <td x-cloak class="text-right font-semibold" x-text="health_pct !== null ? health_pct + '%' : '--'"></td>
             </tr>
             <tr>
               <td>{{locales["charge_voltage"]}}</td>
@@ -337,6 +345,7 @@
 
             this.on_charging = data.on_charging;
             this.charge_percent = data.charge_percent;
+            this.health_pct = data.health_pct ?? null;
             this.voltage = data.battery_voltage_v ?? data.voltage;
             this.charge_voltage = data.charge_voltage;
             this.battery_current = data.battery_current_a ?? data.battery_current;
@@ -468,6 +477,7 @@
 
       on_charging: false,
       charge_percent: null,
+      health_pct: null,
       voltage: null,
       charge_voltage: "",
       battery_current: null,

@@ -12,6 +12,7 @@ import json
 import random
 import re
 import os
+import subprocess
 import requests
 import asyncio
 
@@ -49,6 +50,30 @@ def _notify_urc(line):
             cb(line)
         except Exception as e:
             pcat_logger.logger.error(f"URC listener failed on '{line}': {e}")
+
+
+def _normalize_response_echo(recv_data, expected_echo):
+    prefix = expected_echo.encode()
+    if not recv_data.startswith(prefix):
+        if recv_data.startswith(b"\r\n"):
+            return prefix + b"\r" + recv_data
+        return prefix + b"\r\r\n" + recv_data
+    return recv_data
+
+
+def _infer_sim_state_from_mmcli(output):
+    fields = {}
+    for line in output.splitlines():
+        if ':' in line:
+            key, value = line.split(':', 1)
+            fields[key.strip()] = value.strip()
+    if fields.get('modem.generic.state-failed-reason') == 'sim-missing':
+        return 'absent'
+    sim_path = fields.get('modem.generic.sim', '')
+    if sim_path and sim_path != '/':
+        return 'ready'
+    return 'unknown'
+
 
 MAX_QUEUE = 20
 MAX_MODEM_RETRY_COUNT = 1000
@@ -528,7 +553,9 @@ class PcModemClient (threading.Thread):
                                         print(f"AT command terminated with: {line_str}")
                                         break
                                 else:
-                                    # If we get a completion response without seeing echo, something is wrong
+                                    # ATE0 suppresses the literal echo; the first
+                                    # non-empty line is already the response.
+                                    command_echoed = True
                                     if line_str in ('OK', 'ERROR') or line_str.startswith(('+CMS ERROR:', '+CME ERROR:', 'NO CARRIER', 'BUSY', 'NO ANSWER')):
                                         print(f"\033[31mWARNING: Got completion '{line_str}' without command echo for '{expected_echo}' - possible sync issue\033[0m") # Treat as completion anyway to avoid hanging
                                         break
@@ -549,7 +576,8 @@ class PcModemClient (threading.Thread):
                 if pcat_logger.logger.isEnabledFor(logging.DEBUG):
                     s = recv_data.decode("utf-8", "replace").replace("\r", "\\r").replace("\n", "\\n")
                     pcat_logger.logger.debug("[MODEM RECV]: %s", s)
-                
+
+                recv_data = _normalize_response_echo(recv_data, expected_echo)
                 if recv_data.startswith(b'AT+QNWINFO\r\r\n') or recv_data.startswith(b'AT+QNWINFO\r\n'): #5G network info, #500U not working
                     self.handle_qnwinfo(recv_data)
                 elif recv_data.startswith(b'AT+QCAINFO\r\r\n') or recv_data.startswith(b'AT+QCAINFO\r\n'): #5G network info
@@ -3497,12 +3525,20 @@ class PcModemClient (threading.Thread):
         elif (has_ccid or has_cimi or has_number):
             # Have SIM data but CPIN not confirmed ready - likely ready but be conservative
             return "ready"
-        elif socket_sim_state == "unknown":
-            # No SIM data and socket says unknown - keep as unknown
+
+        try:
+            result = subprocess.run(
+                ['mmcli', '-m', '0', '--output-keyvalue'],
+                capture_output=True, text=True, timeout=2, check=True)
+            mm_state = _infer_sim_state_from_mmcli(result.stdout)
+            if mm_state != 'unknown':
+                return mm_state
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+        if socket_sim_state == "unknown":
             return "unknown"
-        else:
-            # No SIM data detected - likely absent
-            return "absent"
+        return "absent"
 
 
 def fmt_num(x, unit=None):

@@ -75,7 +75,7 @@
 <div class="container mx-auto w-full {% if not chromeless %}pt-10 sm:pt-24 md:pt-28{% else %}pt-1{% endif %} lg:px-4" style="padding-bottom:4px" x-data="terminalPage">
   <div class="flex items-center justify-between px-1" style="padding:4px 4px 3px 4px">
     <h1 class="font-bold uppercase text-gray-600">{{locales.terminal_title}}</h1>
-    <div class="flex items-center space-x-1 sm:space-x-3">
+    <div class="page-tabs flex items-center space-x-1 sm:space-x-3">
       <span class="flex items-center space-x-1 text-sm text-gray-500">
         <span class="term-status-dot" :class="status"></span>
         <span x-text="statusText" class="hidden sm:inline"></span>
