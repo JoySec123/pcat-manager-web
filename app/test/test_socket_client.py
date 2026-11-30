@@ -25,6 +25,8 @@ def _load_socket_client():
                  "pcat_config"):
         if name not in sys.modules:
             sys.modules[name] = types.ModuleType(name)
+            if name == "pcat_util":
+                sys.modules[name].__path__ = [os.path.join(APP_DIR, "pcat_util")]
     sys.modules["pcat_util.isp_dict"].get_name = lambda *a, **k: ""
     sys.modules["pcat_util"].isp_dict = sys.modules["pcat_util.isp_dict"]
     logger = sys.modules["pcat_util.pcat_logger"]
