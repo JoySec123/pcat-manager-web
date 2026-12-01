@@ -22,6 +22,10 @@ jobs:
           PYTHONUTF8: '1'
         run: |
           for test_file in app/test/test_*.py; do
+            if [ "$test_file" = "app/test/test_charge_limit.py" ]; then
+              echo "Skipping hardware-only manual test: $test_file"
+              continue
+            fi
             python -m pytest -q "$test_file" || exit 1
           done
       - name: Run main test suite
