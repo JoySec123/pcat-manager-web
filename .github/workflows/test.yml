@@ -20,7 +20,10 @@ jobs:
         env:
           PYTHONPATH: app
           PYTHONUTF8: '1'
-        run: python -m pytest -q app/test
+        run: |
+          for test_file in app/test/test_*.py; do
+            python -m pytest -q "$test_file" || exit 1
+          done
       - name: Run main test suite
         env:
           PYTHONPATH: app
