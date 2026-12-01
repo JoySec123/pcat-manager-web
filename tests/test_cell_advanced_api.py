@@ -22,9 +22,11 @@ if 'pcat_util.pcat_logger' not in sys.modules:
     pcat_util.pcat_logger = stub
 
 import cell_advanced
-sys.modules['pc_terminal'] = MagicMock()
-sys.modules['pcat_util.lxc_manager'] = MagicMock()
-import pcat_manager_web as web
+with patch.dict(sys.modules, {
+    'pc_terminal': MagicMock(),
+    'pcat_util.lxc_manager': MagicMock(),
+}):
+    import pcat_manager_web as web
 
 
 CSRF = 'test-csrf-token'
