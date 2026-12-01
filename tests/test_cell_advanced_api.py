@@ -22,10 +22,8 @@ if 'pcat_util.pcat_logger' not in sys.modules:
     pcat_util.pcat_logger = stub
 
 import cell_advanced
-with patch.dict(sys.modules, {
-    'pc_terminal': MagicMock(),
-    'pcat_util.lxc_manager': MagicMock(),
-}):
+with patch.dict(sys.modules, {'pc_terminal': MagicMock()}), \
+        patch.object(pcat_util, 'lxc_manager', MagicMock(), create=True):
     import pcat_manager_web as web
 
 
