@@ -32,4 +32,7 @@ jobs:
         env:
           PYTHONPATH: app
           PYTHONUTF8: '1'
-        run: python -m pytest -q tests
+        run: |
+          for test_file in tests/test_*.py; do
+            python -m pytest -q "$test_file" || exit 1
+          done
