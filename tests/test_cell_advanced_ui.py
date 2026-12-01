@@ -2,14 +2,8 @@ import os
 import shutil
 import subprocess
 import sys
-import types
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
-
-sys.modules['fcntl'] = types.ModuleType('fcntl')
-sys.modules['pc_terminal'] = MagicMock()
-sys.modules['pcat_util.lxc_manager'] = MagicMock()
 
 
 class CellAdvancedTemplateTests(unittest.TestCase):
